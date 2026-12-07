@@ -1,8 +1,15 @@
 import "server-only";
 
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 // msgbubbles sends iMessage, SMS and WhatsApp from one number through one REST
 // API. Docs: https://docs.msgbubbles.com
 const API_URL = "https://api.msgbubbles.com/v1";
+
+/** The header msgbubbles signs each webhook delivery with. */
+export const WEBHOOK_SIGNATURE_HEADER = "x-msgbubbles-signature";
+// How old a signed delivery may be, so a captured one can't be replayed later.
+const SIGNATURE_TOLERANCE_SECONDS = 300;
 
 /** A failed msgbubbles request. `code` is the API's error code, if it sent one. */
 export class MsgbubblesError extends Error {
@@ -54,7 +61,7 @@ export async function sendText({
     },
     body: JSON.stringify({
       to,
-      from_handle: requireEnv("MSGBUBBLES_PHONE_NUMBER"),
+      from_handle: appPhoneNumber(),
       text,
     }),
   });
@@ -70,6 +77,42 @@ export async function sendText({
   }
   const { data } = JSON.parse(body) as { data: SentMessage };
   return { id: data.id, status: data.status };
+}
+
+/** The msgbubbles number this app texts from and receives texts on. */
+export function appPhoneNumber(): string {
+  return requireEnv("MSGBUBBLES_PHONE_NUMBER");
+}
+
+/**
+ * Checks a webhook delivery's signature header, "t=<unix seconds>,v1=<hex>":
+ * v1 must be the HMAC-SHA256 of "<t>.<raw body>" under the webhook's signing
+ * secret, and t within the last few minutes.
+ */
+export function verifyWebhookSignature(
+  rawBody: string,
+  header: string | null,
+  now = Date.now(),
+): boolean {
+  if (!header) return false;
+  const parts = new Map(
+    header.split(",").map((part) => {
+      const separator = part.indexOf("=");
+      return [part.slice(0, separator).trim(), part.slice(separator + 1).trim()];
+    }),
+  );
+  const timestamp = parts.get("t");
+  const signature = parts.get("v1");
+  if (!timestamp || !/^\d+$/.test(timestamp)) return false;
+  if (!signature || !/^[0-9a-f]{64}$/i.test(signature)) return false;
+  if (Math.abs(now / 1000 - Number(timestamp)) > SIGNATURE_TOLERANCE_SECONDS) {
+    return false;
+  }
+
+  const expected = createHmac("sha256", requireEnv("MSGBUBBLES_WEBHOOK_SECRET"))
+    .update(`${timestamp}.${rawBody}`)
+    .digest();
+  return timingSafeEqual(expected, Buffer.from(signature, "hex"));
 }
 
 // Errors look like { "error": "<code>", "message": "...", "request_id": "..." }.
