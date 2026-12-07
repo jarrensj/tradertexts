@@ -9,13 +9,41 @@ export type Coin = { id: number; symbol: string; name: string };
 export const BITCOIN: Coin = { id: 1, symbol: "BTC", name: "Bitcoin" };
 export const ETHEREUM: Coin = { id: 1027, symbol: "ETH", name: "Ethereum" };
 
-/** The coin's latest USD price. Each call costs one API credit. */
+// What people can call each coin in a text.
+const COIN_NAMES = new Map<string, Coin>([
+  ["btc", BITCOIN],
+  ["bitcoin", BITCOIN],
+  ["eth", ETHEREUM],
+  ["ethereum", ETHEREUM],
+]);
+
+/** The coin a word names ("btc", "Ethereum", ...), if any. */
+export function coinNamed(word: string): Coin | null {
+  return COIN_NAMES.get(word.toLowerCase()) ?? null;
+}
+
+/** The coin with this CoinMarketCap id, if it's one the app knows. */
+export function coinById(id: number): Coin | null {
+  return [BITCOIN, ETHEREUM].find((coin) => coin.id === id) ?? null;
+}
+
+/** The coin's latest USD price. Costs one API credit. */
 export async function getUsdPrice(coin: Coin): Promise<number> {
+  const prices = await getUsdPrices([coin]);
+  return prices.get(coin.id)!;
+}
+
+/**
+ * The latest USD price of each coin, by id, in one request: one API credit
+ * however many coins are asked for. Throws unless every coin has a price.
+ */
+export async function getUsdPrices(coins: Coin[]): Promise<Map<number, number>> {
   const apiKey = process.env.COINMARKETCAP_API_KEY;
   if (!apiKey) throw new Error("COINMARKETCAP_API_KEY is not set");
+  const ids = [...new Set(coins.map((coin) => coin.id))];
 
   const response = await fetch(
-    `${API_URL}/v2/cryptocurrency/quotes/latest?id=${coin.id}&convert=USD`,
+    `${API_URL}/v2/cryptocurrency/quotes/latest?id=${ids.join(",")}&convert=USD`,
     { headers: { "X-CMC_PRO_API_KEY": apiKey, Accept: "application/json" } },
   );
   // Responses carry { status: { error_code, error_message }, data: { [id]: … } }.
@@ -23,11 +51,15 @@ export async function getUsdPrice(coin: Coin): Promise<number> {
     status?: { error_code?: number; error_message?: string | null };
     data?: Record<string, { quote?: { USD?: { price?: number } } }>;
   };
-  const price = body.data?.[coin.id]?.quote?.USD?.price;
-  if (!response.ok || body.status?.error_code || typeof price !== "number") {
+  const prices = new Map<number, number>();
+  for (const id of ids) {
+    const price = body.data?.[id]?.quote?.USD?.price;
+    if (typeof price === "number") prices.set(id, price);
+  }
+  if (!response.ok || body.status?.error_code || prices.size !== ids.length) {
     throw new Error(
-      `CoinMarketCap ${coin.symbol} quote failed (${response.status}): ${body.status?.error_message ?? "no price"}`,
+      `CoinMarketCap quote for ${ids.join(",")} failed (${response.status}): ${body.status?.error_message ?? "missing prices"}`,
     );
   }
-  return price;
+  return prices;
 }

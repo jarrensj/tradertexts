@@ -2,10 +2,16 @@ import { NextResponse, type NextRequest } from "next/server";
 import { GATE_COOKIE, hasAccess } from "./lib/gate";
 
 // Every page and route needs the gate cookie except the gate itself (its
-// form posts back to /gate) and the msgbubbles webhook, which checks the
-// delivery's signature instead. Server Functions check access again on their
-// own, since a matcher change could silently drop them from this proxy.
-const PUBLIC_PATHS = new Set(["/gate", "/api/msgbubbles/events"]);
+// form posts back to /gate), the msgbubbles webhook, which checks the
+// delivery's signature instead, and the price alert check, which Vercel Cron
+// calls with CRON_SECRET (and which can't follow a redirect to the gate).
+// Server Functions check access again on their own, since a matcher change
+// could silently drop them from this proxy.
+const PUBLIC_PATHS = new Set([
+  "/gate",
+  "/api/msgbubbles/events",
+  "/api/alerts/check",
+]);
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
