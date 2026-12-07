@@ -1,12 +1,15 @@
+import { after } from "next/server";
 import { saveInboundText } from "@/lib/inbound-texts";
 import {
   verifyWebhookSignature,
   WEBHOOK_SIGNATURE_HEADER,
 } from "@/lib/msgbubbles";
+import { answerPriceCommand } from "@/lib/price-commands";
 
 /**
- * msgbubbles' webhook. Saves texts people send to the app's number; other
- * events are acknowledged and ignored. Any 2xx acknowledges a delivery;
+ * msgbubbles' webhook. Saves texts people send to the app's number and
+ * answers price commands ("btc", "eth"); other events are acknowledged and
+ * ignored. Any 2xx acknowledges a delivery;
  * anything else makes msgbubbles retry it (up to 8 times over about a day).
  */
 export async function POST(request: Request) {
@@ -25,11 +28,24 @@ export async function POST(request: Request) {
     return new Response("Invalid JSON", { status: 400 });
   }
 
+  let text;
   try {
-    await saveInboundText(payload);
+    text = await saveInboundText(payload);
   } catch (error) {
     console.error("Handling a msgbubbles event failed", error);
     return new Response("Failed", { status: 500 });
+  }
+
+  // msgbubbles wants an answer within 10 seconds, so the price lookup and
+  // reply run after responding. Only a newly saved text gets a reply, so a
+  // redelivery doesn't fetch the price again.
+  if (text) {
+    const newText = text;
+    after(() =>
+      answerPriceCommand(newText).catch((error) =>
+        console.error("Answering a price command failed", error),
+      ),
+    );
   }
   return new Response(null, { status: 204 });
 }

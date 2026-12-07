@@ -52,6 +52,29 @@ export async function sendText({
   text: string;
   idempotencyKey: string;
 }): Promise<SentMessage> {
+  return postMessage({ to, from_handle: appPhoneNumber(), text }, idempotencyKey);
+}
+
+/**
+ * Replies in an existing conversation, on the same channel (iMessage, SMS or
+ * WhatsApp) and from the same number the conversation already uses.
+ */
+export async function replyInConversation({
+  conversationId,
+  text,
+  idempotencyKey,
+}: {
+  conversationId: string;
+  text: string;
+  idempotencyKey: string;
+}): Promise<SentMessage> {
+  return postMessage({ conversation_id: conversationId, text }, idempotencyKey);
+}
+
+async function postMessage(
+  message: Record<string, string>,
+  idempotencyKey: string,
+): Promise<SentMessage> {
   const response = await fetch(`${API_URL}/messages`, {
     method: "POST",
     headers: {
@@ -59,11 +82,7 @@ export async function sendText({
       "Content-Type": "application/json",
       "Idempotency-Key": idempotencyKey,
     },
-    body: JSON.stringify({
-      to,
-      from_handle: appPhoneNumber(),
-      text,
-    }),
+    body: JSON.stringify(message),
   });
 
   const body = await response.text();
