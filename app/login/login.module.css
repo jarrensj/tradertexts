@@ -1,6 +1,5 @@
 /* /login's own parts: the phone number form, the code bubble and the
-   waiting status. The page
-   around them is account.module.css. */
+   waiting status. The page around them is account.module.css. */
 
 /* The code, as the blue bubble it'll be once it's sent. */
 .bubbleRow {
