@@ -9,6 +9,7 @@ import { tokenCommand } from "./token-commands";
 // every text sent on the group's behalf ("degens · @whale: …"). One word of
 // letters, digits, - or _, stored lowercase. supabase/migrations/
 // 0013_groups.sql checks the same format.
+const SLUG = /^[a-z0-9_-]{1,20}$/;
 export const MAX_SLUG_LENGTH = 20;
 
 // Words a group can't be named, so group commands stay unambiguous and no
@@ -91,4 +92,13 @@ export function checkSlug(typed: string): CheckedSlug {
     };
   }
   return { slug };
+}
+
+/**
+ * Whether a word read from a text (already lowercase) could name a group:
+ * the right format and not refused. Whether a group has that name takes a
+ * database query.
+ */
+export function isGroupSlug(word: string): boolean {
+  return SLUG.test(word) && "slug" in checkSlug(word);
 }

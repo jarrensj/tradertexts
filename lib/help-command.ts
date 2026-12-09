@@ -40,6 +40,7 @@ export function helpReply(): string {
     "- join degens: join a group you're invited to, or ask to",
     "- leave degens: leave a group",
     "- groups: your groups and invites",
+    "- alert degens btc 50000: alert everyone in a group you run",
     "- stop: no more texts (start to undo)",
     "Not financial advice.",
   ].join("\n");

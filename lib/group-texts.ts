@@ -71,3 +71,17 @@ export function groupsLink(path = "/groups"): string {
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
   return host ? `https://${host}${path}` : "the TraderTexts website";
 }
+
+/**
+ * Runs `send` for each item, a few at a time, so texting a whole group
+ * doesn't take one round trip per member in a row.
+ */
+export async function forEachInBatches<T>(
+  items: readonly T[],
+  send: (item: T) => Promise<void>,
+  batchSize = 5,
+): Promise<void> {
+  for (let start = 0; start < items.length; start += batchSize) {
+    await Promise.all(items.slice(start, start + batchSize).map(send));
+  }
+}

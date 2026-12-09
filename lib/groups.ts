@@ -1,7 +1,7 @@
 import "server-only";
 
 import { checkSlug } from "./group-slugs";
-import { handleKey, textPerson } from "./group-texts";
+import { forEachInBatches, handleKey, textPerson } from "./group-texts";
 import { getUsername } from "./profiles";
 import { getDb } from "./supabase";
 
@@ -97,8 +97,8 @@ async function countMembers(
   return count ?? 0;
 }
 
-/** The usernames of these handles, by handle. */
-async function usernamesOf(handles: (string | null)[]): Promise<Map<string, string>> {
+/** The usernames of these handles, by handle. Never for showing handles. */
+export async function usernamesOf(handles: (string | null)[]): Promise<Map<string, string>> {
   const unique = [...new Set(handles.filter((h): h is string => h !== null))];
   if (unique.length === 0) return new Map();
   const { data, error } = await getDb()
@@ -435,6 +435,7 @@ export async function leaveGroup(
   if (!result) return { status: "not-in", slug };
   if (row.role === "owner") return { status: "owner", slug: group.slug };
   if (!(await moveMember(row, { status: "left", role: "member" }))) return { status: "changed" };
+  if (row.status === "active") await dropPendingAlerts(row);
   return { status: result, slug: group.slug };
 }
 
@@ -638,17 +639,145 @@ export async function manageMember(
     case "cancel-invite":
       if (row.status !== "invited") return { status: "gone" };
       return done(await moveMember(row, { status: "removed" }));
-    case "remove":
+    case "remove": {
       if (row.status !== "active" || row.role === "owner") return { status: "gone" };
       if (row.role === "admin" && !owner) return { status: "forbidden" };
-      return done(await moveMember(row, { status: "removed", role: "member" }));
+      const moved = await moveMember(row, { status: "removed", role: "member" });
+      if (moved) await dropPendingAlerts(row);
+      return done(moved);
+    }
     case "make-admin":
       if (!owner) return { status: "forbidden" };
       if (row.status !== "active" || row.role !== "member") return { status: "gone" };
       return done(await moveMember(row, { role: "admin" }));
-    case "make-member":
+    case "make-member": {
       if (!owner) return { status: "forbidden" };
       if (row.status !== "active" || row.role !== "admin") return { status: "gone" };
-      return done(await moveMember(row, { role: "member" }));
+      const moved = await moveMember(row, { role: "member" });
+      if (moved) await dropPendingAlerts(row);
+      return done(moved);
+    }
   }
+}
+
+// ---------- group alerts ----------
+
+/**
+ * Deletes the pending alerts someone set for their group once they can't
+ * set its alerts any more: they left, were removed or stopped being an
+ * admin. Alerts that already went off stay.
+ */
+async function dropPendingAlerts(row: MemberRow): Promise<void> {
+  const { error } = await getDb()
+    .from("price_alerts")
+    .delete()
+    .eq("group_id", row.group_id)
+    .eq("handle", row.handle)
+    .is("triggered_at", null);
+  if (error) throw new Error(`Deleting someone's group alerts failed: ${error.message}`);
+}
+
+/** Where someone in a group stands, by the group's id; null if they aren't in it. */
+export async function activeRole(
+  handle: string,
+  slug: string,
+): Promise<{ groupId: number; role: Role } | null> {
+  const group = await findGroup(slug);
+  const mine = group ? await findMember(group.id, handle) : null;
+  return group && mine?.status === "active" ? { groupId: group.id, role: mine.role } : null;
+}
+
+/** A group someone can set alerts for, as the texts about it name it. */
+export type AlertingGroup = {
+  id: number;
+  slug: string;
+  /** The setter's username. */
+  setter: string;
+  /** People in the group now, the setter included. */
+  members: number;
+};
+
+/**
+ * The group called `slug`, if `handle` can set its alerts: they're its
+ * owner or an admin, and have a username. Otherwise why not.
+ */
+export async function groupToAlert(
+  handle: string,
+  slug: string,
+): Promise<AlertingGroup | "no-group" | "forbidden"> {
+  const group = await findGroup(slug);
+  if (!group) return "no-group";
+  const mine = await findMember(group.id, handle);
+  const setter = isManager(mine) ? await getUsername(handle) : null;
+  if (!setter) return "forbidden";
+  const members = await countMembers({ group_id: group.id, status: "active" });
+  return { id: group.id, slug: group.slug, setter, members };
+}
+
+/** What texting a whole group did. */
+export type GroupTexts = {
+  sent: number;
+  /** Sends that failed; a retry with the same keys texts only these. */
+  failed: number;
+  /** Members with no one-to-one conversation with the app, or who texted
+   * STOP, so not texted. */
+  unreachable: number;
+};
+
+/**
+ * Texts everyone in a group right now (but `skip`), each on their own, in
+ * their own conversation, with what `compose` writes from the group's name
+ * and the alerting person's username, and a key per member. Only people
+ * with a username are texted. It only sends while `handle` is still the
+ * group's owner or an admin: otherwise, or if the group's gone, it returns
+ * null and texts nobody. A failed send is logged and the rest still go.
+ */
+export async function textGroup({
+  groupId,
+  handle,
+  compose,
+  key,
+  skip,
+}: {
+  groupId: number;
+  handle: string;
+  compose: (from: { slug: string; setter: string }) => string;
+  key: (memberId: number) => string;
+  skip?: string;
+}): Promise<GroupTexts | null> {
+  const db = getDb();
+  const { data: group, error: groupError } = await db
+    .from("groups")
+    .select("id, slug")
+    .eq("id", groupId)
+    .maybeSingle();
+  if (groupError) throw new Error(`Loading a group failed: ${groupError.message}`);
+  const mine = group ? await findMember(groupId, handle) : null;
+  const setter = isManager(mine) ? await getUsername(handle) : null;
+  if (!group || !setter) return null;
+
+  const { data, error } = await db
+    .from("group_members")
+    .select("id, handle")
+    .eq("group_id", groupId)
+    .eq("status", "active");
+  if (error) throw new Error(`Loading a group's members failed: ${error.message}`);
+  const rows = data as { id: number; handle: string }[];
+  const names = await usernamesOf(rows.map((row) => row.handle));
+  const text = compose({ slug: (group as Group).slug, setter });
+
+  const result: GroupTexts = { sent: 0, failed: 0, unreachable: 0 };
+  await forEachInBatches(
+    rows.filter((row) => names.has(row.handle) && row.handle !== skip),
+    async (row) => {
+      try {
+        const texted = await textPerson({ handle: row.handle, text, idempotencyKey: key(row.id) });
+        result[texted ? "sent" : "unreachable"]++;
+      } catch (sendError) {
+        console.error(`Texting group ${groupId}'s member ${row.id} failed`, sendError);
+        result.failed++;
+      }
+    },
+  );
+  return result;
 }
