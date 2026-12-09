@@ -84,14 +84,17 @@ export async function tokenReply(address: string): Promise<string> {
   return tokenText(token);
 }
 
-/** A token reply's text, for a token CoinMarketCap has market data on. */
-export function tokenText(token: DexToken): string {
+/**
+ * A token reply's text, for a token CoinMarketCap has market data on.
+ * `change` goes after the price, e.g. ", +2.3%" in a watchlist.
+ */
+export function tokenText(token: DexToken, change = ""): string {
   const marketCap =
     token.marketCapUsd !== null
       ? `market cap ${COMPACT_USD.format(token.marketCapUsd)}`
       : "market cap unknown";
   const price = token.priceUsd !== null ? `, price ${formatPrice(token.priceUsd)}` : "";
-  return `${token.name} (${token.symbol}) on Robinhood Chain: ${marketCap}${price}.`;
+  return `${token.name} (${token.symbol}) on Robinhood Chain: ${marketCap}${price}${change}.`;
 }
 
 /**
