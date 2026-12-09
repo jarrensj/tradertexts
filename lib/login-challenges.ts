@@ -5,11 +5,13 @@ import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
 import { getDb } from "./supabase";
 
-// Logging in on the web by text. /login shows a 6-digit code; the person
-// texts it to the app's number; the browser that showed it then picks up a
-// session for the number that texted it in. That browser holds a random
-// token in an httpOnly cookie, and the table keeps only the token's hash,
-// so the code alone, or a copy of the table, can't claim a login.
+// Logging in on the web by text. Someone types their phone number on /login
+// and is shown a 6-digit code; they text it to the app's number from that
+// phone; the browser that showed it then picks up a session for that number.
+// The app never texts first: typing a number sends nothing. Only a text from
+// the typed number can use the code. The browser holds a random token in an
+// httpOnly cookie, and the table keeps only the token's hash, so the code
+// alone, or a copy of the table, can't claim a login.
 
 /** How long a shown code can be texted in. */
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -17,11 +19,18 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const CLAIM_WINDOW_MS = 10 * 60 * 1000;
 /**
  * Codes waiting to be texted in, across everyone, past which /login stops
- * handing out new ones, so a flood of requests can't fill the table. It also
- * keeps the odds of a random 6-digit text matching someone's code at 1 in
- * 2,000 or less.
+ * handing out new ones, so a flood of requests can't fill the table.
  */
 const MAX_OPEN_CHALLENGES = 500;
+/**
+ * Codes waiting to be texted in for one number, past which that number gets
+ * no new ones until some are texted in or expire. Anyone can type anyone's
+ * number, so this stops one number's codes piling up. Existing codes are
+ * never replaced to make room: that would let a stranger cancel someone's
+ * login by typing their number. It also keeps the odds of a guessed code
+ * texted from a number matching one of its codes at 3 in 1,000,000.
+ */
+export const MAX_OPEN_PER_PHONE = 3;
 /** Tries at a code no open challenge already has. */
 const CODE_ATTEMPTS = 5;
 
@@ -30,17 +39,23 @@ export const LOGIN_COOKIE = "trader-texts-login";
 /** Long enough to text a code in at the last second, then pick it up. */
 export const LOGIN_COOKIE_MAX_AGE = (CODE_TTL_MS + CLAIM_WINDOW_MS) / 1000;
 
-/** A code as /login shows it. */
-export type ShownCode = { code: string; expiresAt: string };
+/** A code as /login shows it, with the number it must be texted from. */
+export type ShownCode = { code: string; expiresAt: string; phone: string };
 
 type ChallengeRow = {
   id: number;
+  phone: string;
   code: string;
   expires_at: string;
-  verified_handle: string | null;
   verified_at: string | null;
   used_at: string | null;
 };
+
+const shownFrom = (row: ChallengeRow): ShownCode => ({
+  code: row.code,
+  expiresAt: row.expires_at,
+  phone: row.phone,
+});
 
 /** A random 6-digit code, from a CSPRNG. */
 export function newCode(): string {
@@ -71,7 +86,7 @@ function stateOf(
 async function findChallenge(token: string): Promise<ChallengeRow | null> {
   const { data, error } = await getDb()
     .from("login_challenges")
-    .select("id, code, expires_at, verified_handle, verified_at, used_at")
+    .select("id, phone, code, expires_at, verified_at, used_at")
     .eq("token_hash", hashToken(token))
     .maybeSingle();
   if (error) throw new Error(`Loading a login challenge failed: ${error.message}`);
@@ -87,28 +102,36 @@ export async function currentCode(
   // The clock is read after the query, which pages need with Cache
   // Components.
   if (!row || stateOf(row, Date.now()) === "expired") return null;
-  return { code: row.code, expiresAt: row.expires_at };
+  return shownFrom(row);
 }
 
-/** A code for a browser, and the token for its cookie; or busy. */
-export type OpenedChallenge = { token: string; shown: ShownCode } | { busy: true };
+/**
+ * A code for a browser, and the token for its cookie; or busy, when too many
+ * codes are waiting across everyone or for this number.
+ */
+export type OpenedChallenge =
+  | { token: string; shown: ShownCode }
+  | { busy: "everyone" | "number" };
 
 /**
- * The code for this browser to show: its current one while that's still
- * usable, so reloading /login keeps the same code and a browser holds one at
- * a time; otherwise a new code with a new token for its cookie. Returns busy
- * instead when too many codes are open across everyone. Clears out old
- * challenges first.
+ * The code for this browser to show for `phone` (E.164): its current one
+ * for that number while it's still usable, so reloading /login keeps the
+ * same code and a browser holds one at a time; otherwise a new code with a
+ * new token for its cookie. A browser switching numbers gives up the code it
+ * had. Returns busy instead of going over the caps. Clears out old challenges
+ * first.
  */
 export async function openChallenge(
   token: string | undefined,
+  phone: string,
   now = Date.now(),
 ): Promise<OpenedChallenge> {
   const db = getDb();
   if (token) {
     const row = await findChallenge(token);
     if (row && stateOf(row, now) !== "expired") {
-      return { token, shown: { code: row.code, expiresAt: row.expires_at } };
+      if (row.phone === phone) return { token, shown: shownFrom(row) };
+      await forgetChallenge(token);
     }
   }
 
@@ -129,7 +152,18 @@ export async function openChallenge(
   if (countError) {
     throw new Error(`Counting login challenges failed: ${countError.message}`);
   }
-  if ((count ?? 0) >= MAX_OPEN_CHALLENGES) return { busy: true };
+  if ((count ?? 0) >= MAX_OPEN_CHALLENGES) return { busy: "everyone" };
+
+  const { count: phoneCount, error: phoneCountError } = await db
+    .from("login_challenges")
+    .select("id", { count: "exact", head: true })
+    .eq("phone", phone)
+    .is("verified_at", null)
+    .gt("expires_at", new Date(now).toISOString());
+  if (phoneCountError) {
+    throw new Error(`Counting a number's login challenges failed: ${phoneCountError.message}`);
+  }
+  if ((phoneCount ?? 0) >= MAX_OPEN_PER_PHONE) return { busy: "number" };
 
   const expiresAt = new Date(now + CODE_TTL_MS).toISOString();
   for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
@@ -137,11 +171,12 @@ export async function openChallenge(
     const code = newCode();
     const { error } = await db.from("login_challenges").insert({
       token_hash: hashToken(newToken),
+      phone,
       code,
       created_at: new Date(now).toISOString(),
       expires_at: expiresAt,
     });
-    if (!error) return { token: newToken, shown: { code, expiresAt } };
+    if (!error) return { token: newToken, shown: { code, expiresAt, phone } };
     // 23505: an unused challenge already has this code. Pick another.
     if (error.code !== "23505") {
       throw new Error(`Saving a login challenge failed: ${error.message}`);
@@ -150,11 +185,26 @@ export async function openChallenge(
   throw new Error("No free login code after several tries");
 }
 
+/**
+ * Drops this browser's code if it hasn't been texted in yet, for when its
+ * person wants to use a different number. Only the token's holder can do
+ * this, so nobody can cancel someone else's login.
+ */
+export async function forgetChallenge(token: string | undefined): Promise<void> {
+  if (!token) return;
+  const { error } = await getDb()
+    .from("login_challenges")
+    .delete()
+    .eq("token_hash", hashToken(token))
+    .is("verified_at", null);
+  if (error) throw new Error(`Dropping a login challenge failed: ${error.message}`);
+}
+
 /** What picking up a login found: the handle it's for, or why not. */
 export type Claim = { handle: string } | { state: "waiting" | "expired" };
 
 /**
- * Trades this browser's texted-in challenge for the handle that texted it.
+ * Trades this browser's texted-in challenge for the number that texted it.
  * Each challenge is picked up at most once, and only with the token from
  * the browser it was shown in.
  */
@@ -173,17 +223,20 @@ export async function claimChallenge(
     .update({ used_at: new Date(now).toISOString() })
     .eq("id", row.id)
     .is("used_at", null)
-    .select("verified_handle");
+    .select("phone");
   if (error) throw new Error(`Using a login challenge failed: ${error.message}`);
   // Another request from this browser picked it up first.
   if (data.length === 0) return { state: "expired" };
-  return { handle: (data[0] as { verified_handle: string }).verified_handle };
+  return { handle: (data[0] as { phone: string }).phone };
 }
 
 /**
- * Binds the open challenge showing `code` to the handle that texted it in.
- * Returns false when no challenge is waiting on that code: it's wrong, has
- * expired, or was already texted in.
+ * Marks the open challenge showing `code` as texted in, if `handle` (the
+ * sender) is the number it was opened for. Returns false when no challenge
+ * is waiting on that code for that sender: the code is wrong, has expired,
+ * was already texted in, or came from another number or an iMessage email.
+ * A challenge texted from the wrong sender is left as it was, so its own
+ * number can still use it.
  */
 export async function verifyLoginCode(
   code: string,
@@ -193,8 +246,9 @@ export async function verifyLoginCode(
   const at = new Date(now).toISOString();
   const { data, error } = await getDb()
     .from("login_challenges")
-    .update({ verified_handle: handle, verified_at: at })
+    .update({ verified_at: at })
     .eq("code", code)
+    .eq("phone", handle)
     .is("verified_at", null)
     .gt("expires_at", at)
     .select("id");
@@ -219,7 +273,11 @@ export function loginCodeCommand(text: string | null): string | null {
 export const LOGGED_IN_REPLY =
   "You're logged in to TraderTexts in the browser that showed this code. Only text codes from your own screen: if someone else gave you this one, they're now logged in as you.";
 
-/** The reply to a code that matches no waiting login. */
+/**
+ * The reply to a code that matches no waiting login for its sender. It's
+ * the same whatever the reason, so a text doesn't reveal whether a code is
+ * waiting for some other number.
+ */
 export function invalidCodeReply(): string {
   // Vercel sets this to the production domain, without a scheme.
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;

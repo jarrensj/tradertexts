@@ -4,11 +4,13 @@ import { cookies } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
 import {
   claimChallenge,
+  forgetChallenge,
   LOGIN_COOKIE,
   LOGIN_COOKIE_MAX_AGE,
   openChallenge,
   type ShownCode,
 } from "@/lib/login-challenges";
+import { toE164 } from "@/lib/phone";
 import { endSession, isSessionConfigured, startSession } from "@/lib/session";
 import { returnPath } from "./return-path";
 
@@ -18,29 +20,41 @@ const LOGIN_COOKIE_PATH = "/login";
 
 export type CodeResult = { ok: true; shown: ShownCode } | { ok: false; error: string };
 
+const BUSY_ERRORS = {
+  everyone: "Lots of people are logging in right now. Try again in a few minutes.",
+  number:
+    "That number already has several login codes waiting. Try again in 10 minutes.",
+};
+
 /**
- * Gets this browser a code to text in (its current one if it still works),
- * and keeps the matching token in an httpOnly cookie.
+ * Gets this browser a code to text in from `phone` (its current one if it
+ * still works), and keeps the matching token in an httpOnly cookie. Nothing
+ * is texted to the number.
  */
-export async function getLoginCode(): Promise<CodeResult> {
+export async function startLogin(phone: string): Promise<CodeResult> {
   if (!isSessionConfigured() || !process.env.MSGBUBBLES_PHONE_NUMBER) {
     return { ok: false, error: "Logging in isn't available right now." };
+  }
+  const typed = typeof phone === "string" ? phone.trim() : "";
+  if (!typed) return { ok: false, error: "Enter your phone number." };
+  const e164 = toE164(typed);
+  if (!e164) {
+    return {
+      ok: false,
+      error:
+        "That isn't a phone number we can use. Enter a US number with its area code, or start with + and the country code.",
+    };
   }
 
   const cookieStore = await cookies();
   let opened;
   try {
-    opened = await openChallenge(cookieStore.get(LOGIN_COOKIE)?.value);
+    opened = await openChallenge(cookieStore.get(LOGIN_COOKIE)?.value, e164);
   } catch (error) {
     console.error("Opening a login challenge failed", error);
     return { ok: false, error: "Couldn't get a login code. Try again in a minute." };
   }
-  if ("busy" in opened) {
-    return {
-      ok: false,
-      error: "Lots of people are logging in right now. Try again in a few minutes.",
-    };
-  }
+  if ("busy" in opened) return { ok: false, error: BUSY_ERRORS[opened.busy] };
 
   cookieStore.set(LOGIN_COOKIE, opened.token, {
     httpOnly: true,
@@ -50,6 +64,21 @@ export async function getLoginCode(): Promise<CodeResult> {
     path: LOGIN_COOKIE_PATH,
   });
   return { ok: true, shown: opened.shown };
+}
+
+/**
+ * Drops this browser's code, if it hasn't been texted in, so its person can
+ * start again with a different number.
+ */
+export async function cancelLogin(): Promise<void> {
+  const cookieStore = await cookies();
+  try {
+    await forgetChallenge(cookieStore.get(LOGIN_COOKIE)?.value);
+  } catch (error) {
+    // Left alone, it expires on its own.
+    console.error("Dropping a login challenge failed", error);
+  }
+  cookieStore.delete({ name: LOGIN_COOKIE, path: LOGIN_COOKIE_PATH });
 }
 
 export type LoginCheck = { state: "waiting" | "expired" };
