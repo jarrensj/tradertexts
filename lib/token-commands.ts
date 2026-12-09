@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getDexToken } from "./coinmarketcap";
+import { getDexScreenerToken } from "./dexscreener";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
 
@@ -37,27 +38,49 @@ function shortAddress(address: string): string {
 }
 
 /**
- * The reply to a Robinhood Chain token address: its market cap and price,
- * from CoinMarketCap's DEX data.
+ * The reply to a Robinhood Chain token address: its market cap and price.
+ * CoinMarketCap's DEX data comes first; DexScreener fills in when
+ * CoinMarketCap fails or doesn't know the token.
  */
 export async function tokenReply(address: string): Promise<string> {
-  let token;
+  let failures = 0;
+  let token: {
+    name: string;
+    symbol: string;
+    priceUsd: number | null;
+    marketCapUsd: number | null;
+    fdvUsd?: number | null;
+  } | null = null;
+
   try {
     token = await getDexToken("robinhood", address);
   } catch (error) {
+    failures++;
     console.error("CoinMarketCap token lookup failed", error);
-    return "Couldn't look up that token right now. Try again in a minute.";
   }
   if (!token) {
-    return `No market data for ${shortAddress(address)} on Robinhood Chain. It may not be a token, or it isn't trading yet.`;
+    try {
+      token = await getDexScreenerToken("robinhood", address);
+    } catch (error) {
+      failures++;
+      console.error("DexScreener token lookup failed", error);
+    }
   }
 
-  const marketCap =
+  if (!token) {
+    return failures === 2
+      ? "Couldn't look up that token right now. Try again in a minute."
+      : `No market data for ${shortAddress(address)} on Robinhood Chain. It may not be a token, or it isn't trading yet.`;
+  }
+
+  const value =
     token.marketCapUsd !== null
       ? `market cap ${COMPACT_USD.format(token.marketCapUsd)}`
-      : "market cap unknown";
+      : token.fdvUsd
+        ? `fully diluted value ${COMPACT_USD.format(token.fdvUsd)}`
+        : "market cap unknown";
   const price = token.priceUsd !== null ? `, price ${formatPrice(token.priceUsd)}` : "";
-  return `${token.name} (${token.symbol}) on Robinhood Chain: ${marketCap}${price}.`;
+  return `${token.name} (${token.symbol}) on Robinhood Chain: ${value}${price}.`;
 }
 
 /**
