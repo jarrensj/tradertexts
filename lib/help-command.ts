@@ -34,7 +34,7 @@ export function helpReply(): string {
     "- alert btc 50000: a text when BTC gets there",
     "- alerts: your pending alerts",
     "- watchlist crypto btc eth: save a watchlist",
-    "- A watchlist's name: its prices and change since your last check",
+    "- A watchlist's name: its prices",
     "- watchlists: your watchlists",
     "- delete watchlist crypto: delete it",
     "- join degens: join a group you're invited to, or ask to",

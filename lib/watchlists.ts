@@ -9,6 +9,7 @@ import { optOutKeyword } from "./opt-outs";
 import { priceCommand, priceText } from "./price-commands";
 import { getDb } from "./supabase";
 import { shortAddress, tokenCommand, tokenText } from "./token-commands";
+import { DEFAULT_SETTINGS, getUserSettings } from "./user-settings";
 
 /**
  * Items one watchlist can hold. Showing a list costs a CoinMarketCap credit
@@ -422,15 +423,20 @@ export function timeAgo(then: Date, now: Date): string {
  * tokens are looked up at the same time; an item that fails gets a
  * "couldn't get" line and the rest still show.
  *
- * Each item with a price from the last check also gets its change since
- * then. The first time (or when no item has an earlier price) the reply
- * says the change will show next time instead. The new baseline keeps each
- * price that came back, and the earlier price of any item that didn't.
+ * With `showMoves` (a setting people turn on at /settings; off by default)
+ * each item with a price from the last check also gets its change since
+ * then, and the first time (or when no item has an earlier price) the reply
+ * says the change will show next time instead. Without it, the reply is
+ * just the prices. Either way, the new baseline keeps each price that came
+ * back, and the earlier price of any item that didn't.
  */
 export async function watchlistReply(
   name: string,
   items: string[],
-  last: Baseline = { checkedAt: null, prices: {} },
+  {
+    last = { checkedAt: null, prices: {} },
+    showMoves = false,
+  }: { last?: Baseline; showMoves?: boolean } = {},
   now = new Date(),
 ): Promise<ShownWatchlist> {
   const entries = items.map((item) => ({ item, resolved: resolveItem(item) }));
@@ -464,7 +470,8 @@ export async function watchlistReply(
     }),
   );
 
-  const compared = last.checkedAt !== null && shown.some(({ key }) => key && key in last.prices);
+  const compared =
+    showMoves && last.checkedAt !== null && shown.some(({ key }) => key && key in last.prices);
   const lines = shown.map(({ key, price, line }) => {
     const before = key ? last.prices[key] : undefined;
     return line(
@@ -491,7 +498,9 @@ export async function watchlistReply(
     : [
         `${name}:`,
         ...lines,
-        ...(saved > 0 ? [`Text "${name}" again later to see how much each moved since now.`] : []),
+        ...(showMoves && saved > 0
+          ? [`Text "${name}" again later to see how much each moved since now.`]
+          : []),
       ];
   return { text: text.join("\n"), baseline, saved };
 }
@@ -513,11 +522,11 @@ async function tokenLine(
 }
 
 /**
- * Replies with a watchlist's prices, and how much each moved since the
- * sender last checked it, if a newly received text is the name of one of
- * their watchlists. Shows the typing bubble while it looks them up, then
- * saves what it showed as the baseline for next time. Only the sender's own
- * lists match. Returns whether it was one.
+ * Replies with a watchlist's prices if a newly received text is the name of
+ * one of the sender's watchlists, and how much each moved since they last
+ * checked it if they turned that on at /settings. Shows the typing bubble
+ * while it looks them up, then saves what it showed as the baseline for
+ * next time. Only the sender's own lists match. Returns whether it was one.
  */
 export async function answerShowWatchlistCommand(text: NewInboundText): Promise<boolean> {
   const name = showWatchlistCommand(text.body);
@@ -539,14 +548,25 @@ export async function answerShowWatchlistCommand(text: NewInboundText): Promise<
     last_prices: Record<string, number>;
   };
 
+  // Whether to show moves: one small lookup, only once a list matched, and
+  // started now so it runs alongside the opt-out check before the reply. If
+  // it fails, the reply shows the prices alone, as by default.
+  const settings = getUserSettings(text.from).catch((settingsError) => {
+    console.error("Loading settings for a watchlist reply failed", settingsError);
+    return DEFAULT_SETTINGS;
+  });
+
   let shown: ShownWatchlist | undefined;
   await replyWhileTyping({
     conversationId: text.conversationId,
     to: text.from,
     compose: async () => {
       shown = await watchlistReply(name, list.items, {
-        checkedAt: list.last_checked_at ? new Date(list.last_checked_at) : null,
-        prices: list.last_prices,
+        last: {
+          checkedAt: list.last_checked_at ? new Date(list.last_checked_at) : null,
+          prices: list.last_prices,
+        },
+        showMoves: (await settings).showWatchlistMoves,
       });
       return shown.text;
     },
@@ -554,8 +574,10 @@ export async function answerShowWatchlistCommand(text: NewInboundText): Promise<
     idempotencyKey: `watchlist-show-${text.messageId}`,
   });
 
-  // Once the reply is out, what it showed is the baseline for next time.
-  // Nothing is saved if no price came back, so the last good check stays.
+  // Once the reply is out, what it showed is the baseline for next time,
+  // even with moves off, so "since you last checked" stays true and turning
+  // them on shows moves on the very next check. Nothing is saved if no price
+  // came back, so the last good check stays.
   if (shown && shown.saved > 0) {
     const { error: saveError } = await db
       .from("watchlists")
