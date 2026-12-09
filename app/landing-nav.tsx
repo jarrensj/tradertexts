@@ -1,7 +1,7 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { getSessionHandle } from "@/lib/session";
+import { hasSessionCookie } from "@/lib/session";
 import { logOut } from "./login/actions";
 import styles from "./landing.module.css";
 
@@ -24,8 +24,11 @@ export function LandingNav() {
   );
 }
 
+// Only the cookie's signature is checked, not "log out everywhere": this
+// shows nothing personal, and skipping the database lookup keeps every
+// landing page visit free of it. The account pages check fully.
 async function AccountLinks() {
-  if (!(await getSessionHandle())) return <LogInLink />;
+  if (!(await hasSessionCookie())) return <LogInLink />;
   return (
     <>
       {ACCOUNT_LINKS.map(({ href, label }) => (

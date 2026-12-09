@@ -6,8 +6,8 @@ import { getDb } from "./supabase";
 // A person's settings from /settings, kept in user_settings under their
 // handle in the form opt-outs use (optOutHandle), so a texted-in handle and
 // a logged-in one find the same row. Someone without a row has the
-// defaults. The website passes the handle from getSessionHandle(), never
-// one from a form, so nobody can change someone else's settings.
+// defaults. The website passes the handle from getVerifiedSessionHandle(),
+// never one from a form, so nobody can change someone else's settings.
 
 /** A person's settings. */
 export type UserSettings = {
