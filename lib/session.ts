@@ -8,8 +8,7 @@ import { connection } from "next/server";
 // texted in a login code. The session cookie carries that handle and an
 // expiry, signed with SESSION_SECRET, so there's no server-side session
 // state; changing the secret logs everyone out. Without a usable secret
-// nobody is logged in: it fails closed. This is separate from the site
-// password gate (lib/gate.ts), which only guards the admin pages.
+// nobody is logged in: it fails closed.
 export const SESSION_COOKIE = "trader-texts-session";
 const SESSION_DAYS = 30;
 export const SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60; // in seconds
@@ -96,8 +95,8 @@ export async function startSession(handle: string): Promise<void> {
   (await cookies()).set(SESSION_COOKIE, signSession(handle), {
     httpOnly: true,
     sameSite: "lax",
-    // Like the gate cookie: Secure wherever the site is deployed, so local
-    // development over plain http still works.
+    // Secure wherever the site is deployed, so local development over plain
+    // http still works.
     secure: process.env.NODE_ENV === "production",
     maxAge: SESSION_MAX_AGE,
     path: "/",

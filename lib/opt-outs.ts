@@ -48,7 +48,7 @@ export function optOutKeyword(text: string | null): OptOutKeyword | null {
  * A handle as opt-outs are kept and looked up: a phone number in E.164 (US
  * is assumed without a country code, as when texting), anything else (an
  * iMessage email) lowercase. So a STOP from a number blocks a text to it
- * however /send's form writes it, and one from an email blocks it in any
+ * however the number is written, and one from an email blocks it in any
  * case.
  */
 export function optOutHandle(handle: string): string {
