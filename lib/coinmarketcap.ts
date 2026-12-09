@@ -9,12 +9,28 @@ export type Coin = { id: number; symbol: string; name: string };
 export const BITCOIN: Coin = { id: 1, symbol: "BTC", name: "Bitcoin" };
 export const ETHEREUM: Coin = { id: 1027, symbol: "ETH", name: "Ethereum" };
 
+// Real-world assets: tokens backed by gold, and by US Treasuries. Only ones
+// CoinMarketCap has a price for; it lists treasury tokens like OUSG, BUIDL,
+// USTB and USYC, but without prices.
+export const PAX_GOLD: Coin = { id: 4705, symbol: "PAXG", name: "PAX Gold" };
+export const TETHER_GOLD: Coin = { id: 5176, symbol: "XAUt", name: "Tether Gold" };
+export const ONDO_USDY: Coin = {
+  id: 29256,
+  symbol: "USDY",
+  name: "Ondo US Dollar Yield",
+};
+
+const COINS = [BITCOIN, ETHEREUM, PAX_GOLD, TETHER_GOLD, ONDO_USDY];
+
 // What people can call each coin in a text.
 const COIN_NAMES = new Map<string, Coin>([
   ["btc", BITCOIN],
   ["bitcoin", BITCOIN],
   ["eth", ETHEREUM],
   ["ethereum", ETHEREUM],
+  ["paxg", PAX_GOLD],
+  ["xaut", TETHER_GOLD],
+  ["usdy", ONDO_USDY],
 ]);
 
 /** The coin a word names ("btc", "Ethereum", ...), if any. */
@@ -24,7 +40,7 @@ export function coinNamed(word: string): Coin | null {
 
 /** The coin with this CoinMarketCap id, if it's one the app knows. */
 export function coinById(id: number): Coin | null {
-  return [BITCOIN, ETHEREUM].find((coin) => coin.id === id) ?? null;
+  return COINS.find((coin) => coin.id === id) ?? null;
 }
 
 /** The coin's latest USD price. Costs one API credit. */
