@@ -13,14 +13,28 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "trader texts",
-  description: "trader texts",
+  title: "TraderTexts",
+  description: "TraderTexts",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body>{children}</body>
+      {/* A column, so each page fills the space above the footer. */}
+      <body className="flex min-h-screen flex-col">
+        {children}
+        <footer className="px-4 py-6 text-center text-xs opacity-60">
+          Not financial advice. Prices, alerts and other information come from
+          third parties and may be delayed, incomplete or wrong. Trading
+          involves risk: you&apos;re responsible for your own decisions, and
+          TraderTexts isn&apos;t responsible for any losses. Data provided by{" "}
+          {/* CoinMarketCap's API terms require this exact credit and link. */}
+          <a href="https://coinmarketcap.com" className="underline">
+            CoinMarketCap.com
+          </a>
+          .
+        </footer>
+      </body>
     </html>
   );
 }

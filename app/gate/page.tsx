@@ -3,11 +3,11 @@ import { Suspense } from "react";
 import { isGateConfigured, safeReturnPath } from "@/lib/gate";
 import { enterPassword } from "./actions";
 
-export const metadata: Metadata = { title: "trader texts" };
+export const metadata: Metadata = { title: "TraderTexts" };
 
 export default function GatePage({ searchParams }: PageProps<"/gate">) {
   return (
-    <main className="flex min-h-screen items-center justify-center">
+    <main className="flex flex-1 items-center justify-center">
       <Suspense>
         <GateForm searchParams={searchParams} />
       </Suspense>
@@ -29,7 +29,7 @@ async function GateForm({
 
   return (
     <form action={enterPassword} className="flex flex-col gap-2">
-      <h1>trader texts</h1>
+      <h1>TraderTexts</h1>
       {error && <p role="alert">Wrong password.</p>}
       <input type="hidden" name="from" value={returnTo} />
       <input

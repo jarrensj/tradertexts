@@ -1,0 +1,52 @@
+name: Supabase migrations
+
+# Applies new files in supabase/migrations to the production database when
+# they land on main. Also runs when this workflow changes, so merging it
+# applies anything already pending, and can be started by hand from the
+# Actions tab. `supabase db push` only applies migrations the database hasn't
+# recorded yet, so re-running it is safe.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+      - ".github/workflows/supabase-migrations.yml"
+  workflow_dispatch:
+
+# Never run two pushes against the database at once, and never cancel one
+# partway through.
+concurrency:
+  group: supabase-migrations
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: Push migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 2.117.0
+
+      - name: Push migrations
+        env:
+          # The database's session pooler connection string (port 5432),
+          # password included. GitHub-hosted runners have no IPv6, so the
+          # direct database host won't work.
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::The SUPABASE_DB_URL repository secret is not set."
+            exit 1
+          fi
+          if ! ls supabase/migrations/*.sql >/dev/null 2>&1; then
+            echo "No migrations yet; nothing to push."
+            exit 0
+          fi
+          supabase db push --db-url "$SUPABASE_DB_URL" --yes
