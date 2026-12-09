@@ -2,6 +2,7 @@ import { SeaLife } from "./sea-life";
 import { WHALE_SHARK_PIXELS } from "./whale-shark";
 import { ChatDemo } from "./chat-demo";
 import { demoThread } from "./demo-thread";
+import { LandingNav } from "./landing-nav";
 import styles from "./landing.module.css";
 
 // "btc" is ready to send, so trying it is one tap.
@@ -21,6 +22,7 @@ export default async function Home() {
           <PixelWhaleShark color="currentColor" />
           TraderTexts
         </span>
+        <LandingNav />
       </header>
 
       <section className={styles.hero}>
