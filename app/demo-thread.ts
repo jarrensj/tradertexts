@@ -5,7 +5,7 @@ import {
   BITCOIN,
   ETHEREUM,
   getDexToken,
-  getUsdPrice,
+  getUsdPrices,
   type Coin,
 } from "@/lib/coinmarketcap";
 import { priceText } from "@/lib/price-commands";
@@ -20,8 +20,9 @@ const NVDA_TOKEN = "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC";
 /**
  * The landing page's sample conversation, started by the person texting.
  * The replies come from live prices, worded by the same code that answers
- * real texts, so the demo stays current. Cached for an hour, which costs a
- * few CoinMarketCap credits per refresh.
+ * real texts, so the demo stays current. Cached for an hour; each refresh
+ * makes at most two CoinMarketCap lookups, both shared with texts: one for
+ * the coins' prices and one for the token.
  *
  * When a lookup fails (or there's no API key, as in local development),
  * that reply uses stand-in numbers and is marked as a sample, and the
@@ -29,9 +30,11 @@ const NVDA_TOKEN = "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC";
  */
 export async function demoThread(): Promise<DemoMessage[]> {
   "use cache";
+  // One lookup for both coins, started once so the replies can't make two.
+  const prices = getUsdPrices([BITCOIN, ETHEREUM]);
   const exchanges = await Promise.all([
-    exchange("btc", () => coinReply(BITCOIN), () => priceText(BITCOIN, 90_000)),
-    exchange("eth", () => coinReply(ETHEREUM), () => priceText(ETHEREUM, 3_000)),
+    exchange("btc", () => coinReply(prices, BITCOIN), () => priceText(BITCOIN, 90_000)),
+    exchange("eth", () => coinReply(prices, ETHEREUM), () => priceText(ETHEREUM, 3_000)),
     exchange(
       NVDA_TOKEN,
       async () => {
@@ -54,8 +57,10 @@ export async function demoThread(): Promise<DemoMessage[]> {
   return messages;
 }
 
-async function coinReply(coin: Coin): Promise<string> {
-  return priceText(coin, await getUsdPrice(coin));
+async function coinReply(prices: Promise<Map<number, number>>, coin: Coin): Promise<string> {
+  const price = (await prices).get(coin.id);
+  if (price === undefined) throw new Error(`No ${coin.symbol} price`);
+  return priceText(coin, price);
 }
 
 /** A text and its reply: the live one, or a sample if that fails. */

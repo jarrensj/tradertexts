@@ -303,19 +303,20 @@ function firedText(alert: PendingAlert, coin: Coin, price: number): string | nul
 }
 
 /**
- * What one check did. `optedOut` counts alerts that went off but weren't
- * sent because their person opted out.
+ * What one check did. `optedOut` counts alerts skipped because their person
+ * opted out: not checked at all, or went off but msgbubbles refused the text.
  */
 export type AlertCheck = { pending: number; fired: number; failed: number; optedOut: number };
 
 /**
- * Checks every pending alert, of both kinds, against current prices (one
- * CoinMarketCap request, skipped when nothing is pending) and texts the
- * people whose alert went off. Each alert fires once: it's claimed by
- * stamping triggered_at before texting, so overlapping checks can't both
- * send it, and released again if the text fails so the next check retries.
- * An alert whose person opted out (texted STOP) isn't sent and stays
- * pending, so it can still go off after they text START.
+ * Checks every pending alert, of both kinds, against current prices and
+ * texts the people whose alert went off. The prices are the shared lookup
+ * texts use too (getUsdPrices), so they can be up to a minute old, and it's
+ * skipped when no alert is left to check. Each alert fires once: it's
+ * claimed by stamping triggered_at before texting, so overlapping checks
+ * can't both send it, and released again if the text fails so the next
+ * check retries. An alert whose person opted out (texted STOP) isn't
+ * checked and stays pending, so it can still go off after they text START.
  */
 export async function checkPriceAlerts(): Promise<AlertCheck> {
   const db = getDb();
@@ -331,28 +332,28 @@ export async function checkPriceAlerts(): Promise<AlertCheck> {
   const result: AlertCheck = { pending: alerts.length, fired: 0, failed: 0, optedOut: 0 };
   if (alerts.length === 0) return result;
 
-  const coins = [...new Set(alerts.map((alert) => alert.coin_id))]
+  // Opted-out people's alerts are left out before prices are looked up, so
+  // alerts held for them don't keep spending CoinMarketCap credits.
+  const optedOut = await optedOutHandles(alerts.map((alert) => alert.handle));
+  const checked = alerts.filter((alert) => !optedOut.has(optOutHandle(alert.handle)));
+  result.optedOut = alerts.length - checked.length;
+
+  const coins = [...new Set(checked.map((alert) => alert.coin_id))]
     .map(coinById)
     .filter((coin): coin is Coin => coin !== null);
+  if (coins.length === 0) return result;
+  // A coin without a price is skipped this time; the rest are still checked.
   const prices = await getUsdPrices(coins);
 
-  const due = alerts.flatMap((alert) => {
+  const due = checked.flatMap((alert) => {
     const coin = coinById(alert.coin_id);
     const price = prices.get(alert.coin_id);
     if (!coin || price === undefined) return [];
     const message = firedText(alert, coin, price);
     return message ? [{ alert, price, message }] : [];
   });
-  if (due.length === 0) return result;
-  // Only looked up when something went off, so most checks skip it.
-  const optedOut = await optedOutHandles(due.map(({ alert }) => alert.handle));
 
   for (const { alert, price, message } of due) {
-    if (optedOut.has(optOutHandle(alert.handle))) {
-      result.optedOut++;
-      continue;
-    }
-
     const { data: claimed, error: claimError } = await db
       .from("price_alerts")
       .update({ triggered_at: new Date().toISOString(), triggered_price_usd: price })

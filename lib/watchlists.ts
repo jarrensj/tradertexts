@@ -12,8 +12,9 @@ import { shortAddress, tokenCommand, tokenText } from "./token-commands";
 import { DEFAULT_SETTINGS, getUserSettings } from "./user-settings";
 
 /**
- * Items one watchlist can hold. Showing a list costs a CoinMarketCap credit
- * per token in it, plus one for all its coins.
+ * Items one watchlist can hold. Showing a list costs at most a CoinMarketCap
+ * credit per token in it, plus one for all its coins, and nothing for any
+ * looked up in the last minute.
  */
 const MAX_ITEMS = 10;
 /** Watchlists one person can have at once. */
