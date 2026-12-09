@@ -7,10 +7,40 @@ import { replyWhileTyping } from "./msgbubbles";
 /** A text that's just a token contract address (0x + 40 hex digits). */
 const ADDRESS = /^0x[0-9a-f]{40}$/i;
 
-/** The contract address a text asks about, if it's only an address. */
+// Robinhood Chain stock tokens people can text by ticker ("nvda"), and their
+// contract addresses. A fixed, hand-checked list: each address is the
+// Robinhood Chain contract on CoinMarketCap's page for "<Company> Tokenized
+// Stock (Robinhood)", and CoinMarketCap's DEX page for it shows a price and
+// market cap. New stock tokens need adding here. No ticker may also be a
+// coin name ("btc") or another command's word, so no text matches two
+// commands.
+const STOCK_TOKENS = new Map<string, string>([
+  ["aapl", "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9"], // Apple
+  ["amd", "0x86923f96303D656E4aa86D9d42D1e57ad2023fdC"], // AMD
+  ["amzn", "0x12f190a9F9d7D37a250758b26824B97CE941bF54"], // Amazon
+  ["coin", "0x6330D8C3178a418788dF01a47479c0ce7CCF450b"], // Coinbase
+  ["crcl", "0xdF0992E440dD0be65BD8439b609d6D4366bf1CB5"], // Circle
+  ["googl", "0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3"], // Alphabet Class A
+  ["meta", "0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35"], // Meta Platforms
+  ["msft", "0xe93237C50D904957Cf27E7B1133b510C669c2e74"], // Microsoft
+  ["mstr", "0xec262a75e413fAfD0dF80480274532C79D42da09"], // Strategy
+  ["nvda", "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC"], // NVIDIA
+  ["pltr", "0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A"], // Palantir
+  ["tsla", "0x322F0929c4625eD5bAd873c95208D54E1c003b2d"], // Tesla
+]);
+
+/**
+ * The contract address a text asks about: the text itself if it's only an
+ * address, or the stock token's if it's only a known ticker. A ticker is
+ * read like a price command: case, a leading "$" and surrounding
+ * punctuation are ignored ("NVDA", "$tsla", "nvda?"), but "nvda price"
+ * isn't a command.
+ */
 export function tokenCommand(text: string | null): string | null {
   const value = (text ?? "").trim();
-  return ADDRESS.test(value) ? value : null;
+  if (ADDRESS.test(value)) return value;
+  const ticker = value.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+  return STOCK_TOKENS.get(ticker) ?? null;
 }
 
 const COMPACT_USD = new Intl.NumberFormat("en-US", {
@@ -66,8 +96,8 @@ export function tokenText(token: DexToken): string {
 
 /**
  * Replies with the token's market cap if a newly received text is just a
- * contract address, showing the typing bubble while it looks the token up.
- * Returns whether it was one.
+ * contract address or a stock ticker, showing the typing bubble while it
+ * looks the token up. Returns whether it was one.
  */
 export async function answerTokenCommand(text: NewInboundText): Promise<boolean> {
   const address = tokenCommand(text.body);
