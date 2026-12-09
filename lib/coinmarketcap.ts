@@ -33,6 +33,11 @@ const COIN_NAMES = new Map<string, Coin>([
   ["usdy", ONDO_USDY],
 ]);
 
+/** Every coin people can ask about, in the order the help text lists them. */
+export function knownCoins(): readonly Coin[] {
+  return COINS;
+}
+
 /** The coin a word names ("btc", "Ethereum", ...), if any. */
 export function coinNamed(word: string): Coin | null {
   return COIN_NAMES.get(word.toLowerCase()) ?? null;
