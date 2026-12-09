@@ -101,6 +101,17 @@ function storedItem(item: string, resolved: Item): string {
   return "address" in resolved && resolved.address === item ? item : bareWord(item);
 }
 
+/**
+ * What an item is, whatever it was typed as: "coin:1", or "token:" and the
+ * lowercase address. "btc" and "bitcoin" share one, as do "nvda" and its
+ * address.
+ */
+function itemKey(resolved: Item): string {
+  return "coin" in resolved
+    ? `coin:${resolved.coin.id}`
+    : `token:${resolved.address.toLowerCase()}`;
+}
+
 /** "a", "a or b", "a, b or c". */
 function orList(words: string[]): string {
   return words.length < 2
@@ -157,7 +168,7 @@ export function checkWatchlist(
     }
     // The same coin or token twice ("btc bitcoin", or an address in two
     // cases) is kept once.
-    const key = "coin" in resolved ? `coin ${resolved.coin.id}` : resolved.address.toLowerCase();
+    const key = itemKey(resolved);
     if (seen.has(key)) continue;
     seen.add(key);
     items.push(storedItem(item, resolved));
@@ -259,12 +270,18 @@ async function saveWatchlist(text: NewInboundText, request: WatchlistRequest) {
   const db = getDb();
   const { data, error } = await db
     .from("watchlists")
-    .select("name")
+    .select("name, last_checked_at, last_prices")
     .eq("handle", text.from)
     .order("name");
   if (error) throw new Error(`Loading watchlists failed: ${error.message}`);
-  const names = (data as { name: string }[]).map((list) => list.name);
-  const replacing = names.includes(name);
+  const lists = data as {
+    name: string;
+    last_checked_at: string | null;
+    last_prices: Record<string, number>;
+  }[];
+  const names = lists.map((list) => list.name);
+  const replaced = lists.find((list) => list.name === name);
+  const replacing = replaced !== undefined;
   if (!replacing && names.length >= MAX_LISTS_PER_HANDLE) {
     await reply(
       `You already have ${MAX_LISTS_PER_HANDLE} watchlists, the most at once. Delete one first, like "delete watchlist ${names[0]}".`,
@@ -272,10 +289,23 @@ async function saveWatchlist(text: NewInboundText, request: WatchlistRequest) {
     return;
   }
 
+  // Replacing a list keeps its last check: the time, and the prices of the
+  // items still in it. The rest are dropped.
+  const keys = new Set(items.map((item) => itemKey(resolveItem(item)!)));
+  const lastPrices = Object.fromEntries(
+    Object.entries(replaced?.last_prices ?? {}).filter(([key]) => keys.has(key)),
+  );
   const { error: saveError } = await db
     .from("watchlists")
     .upsert(
-      { handle: text.from, name, items, updated_at: new Date().toISOString() },
+      {
+        handle: text.from,
+        name,
+        items,
+        last_checked_at: replaced?.last_checked_at ?? null,
+        last_prices: lastPrices,
+        updated_at: new Date().toISOString(),
+      },
       { onConflict: "handle,name" },
     );
   if (saveError) throw new Error(`Saving a watchlist failed: ${saveError.message}`);
@@ -336,14 +366,65 @@ export function showWatchlistCommand(text: string | null): string | null {
   return refusedName(name) === null ? name : null;
 }
 
+/** The last time a list was shown, and the prices it showed, by item key. */
+export type Baseline = { checkedAt: Date | null; prices: Record<string, number> };
+
+/**
+ * What showing a watchlist found: the reply, and the baseline for next
+ * time. `saved` is how many items got a price; with none, there's nothing
+ * worth saving.
+ */
+export type ShownWatchlist = { text: string; baseline: Baseline; saved: number };
+
+/** One item's part of a show reply. */
+type ShownItem = {
+  /** What the item is (itemKey), or null if it no longer resolves. */
+  key: string | null;
+  /** Its price now, or null if it didn't come back. */
+  price: number | null;
+  /** Its line, given the change to show after the price (", +2.3%" or ""). */
+  line: (change: string) => string;
+};
+
+/** "+2.3%" or "-1.05%". */
+const PERCENT = new Intl.NumberFormat("en-US", {
+  style: "percent",
+  signDisplay: "exceptZero",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 2,
+});
+
+/** How long ago a check was: "5 minutes ago", "3 hours ago", "2 days ago". */
+export function timeAgo(then: Date, now: Date): string {
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
+  if (minutes < 1) return "less than a minute ago";
+  const [count, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 24 * 60
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.floor(minutes / (24 * 60)), "day"];
+  return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+}
+
 /**
  * The reply showing a watchlist: a header, then one line per item worded
  * like a single lookup. Items are resolved again, so parser changes apply
  * to saved lists. All coin prices come from one CoinMarketCap request and
  * tokens are looked up at the same time; an item that fails gets a
  * "couldn't get" line and the rest still show.
+ *
+ * Each item with a price from the last check also gets its change since
+ * then. The first time (or when no item has an earlier price) the reply
+ * says the change will show next time instead. The new baseline keeps each
+ * price that came back, and the earlier price of any item that didn't.
  */
-export async function watchlistReply(name: string, items: string[]): Promise<string> {
+export async function watchlistReply(
+  name: string,
+  items: string[],
+  last: Baseline = { checkedAt: null, prices: {} },
+  now = new Date(),
+): Promise<ShownWatchlist> {
   const entries = items.map((item) => ({ item, resolved: resolveItem(item) }));
   const coins = entries.flatMap(({ resolved }) =>
     resolved && "coin" in resolved ? [resolved.coin] : [],
@@ -356,55 +437,126 @@ export async function watchlistReply(name: string, items: string[]): Promise<str
           return null;
         });
 
-  const lines = await Promise.all(
-    entries.map(async ({ item, resolved }) => {
-      if (!resolved) return `Couldn't get ${item}.`;
-      if ("address" in resolved) return tokenLine(resolved.address, resolved.label);
+  const shown = await Promise.all(
+    entries.map(async ({ item, resolved }): Promise<ShownItem> => {
+      if (!resolved) {
+        return { key: null, price: null, line: () => `Couldn't get ${item}.` };
+      }
+      const key = itemKey(resolved);
+      if ("address" in resolved) {
+        return { key, ...(await tokenLine(resolved.address, resolved.label)) };
+      }
       const { coin } = resolved;
       const price = (await prices)?.get(coin.id);
-      return price === undefined
-        ? `Couldn't get the ${coin.name} (${coin.symbol}) price right now.`
-        : priceText(coin, price);
+      if (price === undefined) {
+        const failed = `Couldn't get the ${coin.name} (${coin.symbol}) price right now.`;
+        return { key, price: null, line: () => failed };
+      }
+      return { key, price, line: (change) => priceText(coin, price) + change };
     }),
   );
-  return [`${name}:`, ...lines].join("\n");
+
+  const compared = last.checkedAt !== null && shown.some(({ key }) => key && key in last.prices);
+  const lines = shown.map(({ key, price, line }) => {
+    const before = key ? last.prices[key] : undefined;
+    return line(
+      compared && price !== null && before !== undefined
+        ? `, ${PERCENT.format((price - before) / before)}`
+        : "",
+    );
+  });
+
+  const baseline: Baseline = { checkedAt: now, prices: {} };
+  let saved = 0;
+  for (const { key, price } of shown) {
+    if (!key) continue;
+    if (price !== null) {
+      baseline.prices[key] = price;
+      saved++;
+    } else if (key in last.prices) {
+      baseline.prices[key] = last.prices[key];
+    }
+  }
+
+  const text = compared
+    ? [`${name}, since you last checked ${timeAgo(last.checkedAt!, now)}:`, ...lines]
+    : [
+        `${name}:`,
+        ...lines,
+        ...(saved > 0 ? [`Text "${name}" again later to see how much each moved since now.`] : []),
+      ];
+  return { text: text.join("\n"), baseline, saved };
 }
 
-/** A token's line in a watchlist, worded like a single token lookup. */
-async function tokenLine(address: string, label: string): Promise<string> {
+/** A token's part of a show reply, worded like a single token lookup. */
+async function tokenLine(
+  address: string,
+  label: string,
+): Promise<Omit<ShownItem, "key">> {
   try {
     const token = await getDexToken("robinhood", address);
-    return token ? tokenText(token) : `No market data for ${label} on Robinhood Chain.`;
+    return token
+      ? { price: token.priceUsd, line: (change) => tokenText(token, change) }
+      : { price: null, line: () => `No market data for ${label} on Robinhood Chain.` };
   } catch (error) {
     console.error(`CoinMarketCap lookup of watchlist token ${address} failed`, error);
-    return `Couldn't get ${label} right now.`;
+    return { price: null, line: () => `Couldn't get ${label} right now.` };
   }
 }
 
 /**
- * Replies with a watchlist's prices if a newly received text is the name of
- * one of the sender's watchlists, showing the typing bubble while it looks
- * them up. Only the sender's own lists match. Returns whether it was one.
+ * Replies with a watchlist's prices, and how much each moved since the
+ * sender last checked it, if a newly received text is the name of one of
+ * their watchlists. Shows the typing bubble while it looks them up, then
+ * saves what it showed as the baseline for next time. Only the sender's own
+ * lists match. Returns whether it was one.
  */
 export async function answerShowWatchlistCommand(text: NewInboundText): Promise<boolean> {
   const name = showWatchlistCommand(text.body);
   if (!name) return false;
 
-  const { data, error } = await getDb()
+  const db = getDb();
+  const { data, error } = await db
     .from("watchlists")
-    .select("items")
+    .select("id, items, last_checked_at, last_prices")
     .eq("handle", text.from)
     .eq("name", name)
     .maybeSingle();
   if (error) throw new Error(`Loading a watchlist failed: ${error.message}`);
   if (!data) return false;
-  const { items } = data as { items: string[] };
+  const list = data as {
+    id: number;
+    items: string[];
+    last_checked_at: string | null;
+    last_prices: Record<string, number>;
+  };
 
+  let shown: ShownWatchlist | undefined;
   await replyWhileTyping({
     conversationId: text.conversationId,
-    compose: () => watchlistReply(name, items),
+    compose: async () => {
+      shown = await watchlistReply(name, list.items, {
+        checkedAt: list.last_checked_at ? new Date(list.last_checked_at) : null,
+        prices: list.last_prices,
+      });
+      return shown.text;
+    },
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `watchlist-show-${text.messageId}`,
   });
+
+  // Once the reply is out, what it showed is the baseline for next time.
+  // Nothing is saved if no price came back, so the last good check stays.
+  if (shown && shown.saved > 0) {
+    const { error: saveError } = await db
+      .from("watchlists")
+      .update({
+        last_checked_at: shown.baseline.checkedAt!.toISOString(),
+        last_prices: shown.baseline.prices,
+      })
+      .eq("id", list.id)
+      .eq("handle", text.from);
+    if (saveError) throw new Error(`Saving a watchlist check failed: ${saveError.message}`);
+  }
   return true;
 }
