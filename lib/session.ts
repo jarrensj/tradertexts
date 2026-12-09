@@ -1,8 +1,9 @@
 import "server-only";
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
+import { sign, signingSecret } from "./signing";
 
 // A logged-in person is a handle: the phone number (or iMessage email) that
 // texted in a login code. The session cookie carries that handle and an
@@ -14,35 +15,26 @@ export const SESSION_COOKIE = "trader-texts-session";
 const SESSION_DAYS = 30;
 export const SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60; // in seconds
 
-// Shorter secrets are treated as unset rather than signing with a weak key.
-const MIN_SECRET_LENGTH = 32;
-
-function sessionSecret(): string | undefined {
-  const secret = process.env.SESSION_SECRET;
-  return secret && secret.length >= MIN_SECRET_LENGTH ? secret : undefined;
-}
-
-/** Whether SESSION_SECRET is set. Without it nobody can log in. */
+/**
+ * Whether SESSION_SECRET is set (at least 32 characters). Without it nobody
+ * can log in.
+ */
 export function isSessionConfigured(): boolean {
-  return sessionSecret() !== undefined;
-}
-
-// The label keeps these signatures from matching any other HMAC made with
-// the same secret.
-function sign(payload: string, secret: string): Buffer {
-  return createHmac("sha256", secret).update(`session.${payload}`).digest();
+  return signingSecret() !== undefined;
 }
 
 /**
  * A session cookie value for `handle`: "<payload>.<signature>", where the
- * payload is base64url JSON { h: handle, exp: unix seconds }.
+ * payload is base64url JSON { h: handle, exp: unix seconds }. The
+ * "session" label keeps the signature from matching any other HMAC made
+ * with the same secret, such as the gate cookie's.
  */
 export function signSession(handle: string, now = Date.now()): string {
-  const secret = sessionSecret();
+  const secret = signingSecret();
   if (!secret) throw new Error("SESSION_SECRET is not set");
   const exp = Math.floor(now / 1000) + SESSION_MAX_AGE;
   const payload = Buffer.from(JSON.stringify({ h: handle, exp })).toString("base64url");
-  return `${payload}.${sign(payload, secret).toString("base64url")}`;
+  return `${payload}.${sign("session", payload, secret).toString("base64url")}`;
 }
 
 /**
@@ -53,13 +45,13 @@ export function verifySession(
   value: string | undefined,
   now = Date.now(),
 ): string | null {
-  const secret = sessionSecret();
+  const secret = signingSecret();
   if (!secret || !value) return null;
   const parts = value.split(".");
   if (parts.length !== 2) return null;
   const [payload, signature] = parts;
 
-  const expected = sign(payload, secret);
+  const expected = sign("session", payload, secret);
   const given = Buffer.from(signature, "base64url");
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
     return null;
