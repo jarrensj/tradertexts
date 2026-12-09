@@ -295,9 +295,12 @@ export function loginCodeCommand(text: string | null): string | null {
 export const LOGGED_IN_REPLY =
   "You're logged in to TraderTexts in the browser that showed this code. Only text codes from your own screen: if someone else gave you this one, they're now logged in as you.";
 
-/** Added to the login reply for someone who texted STOP. */
+/**
+ * Added to the login reply for someone whose texts are off, whether they
+ * texted STOP or turned them off at /settings.
+ */
 export const TEXTS_OFF_NOTE =
-  "You texted STOP, so you won't get any other texts from TraderTexts, alerts included, until you text START.";
+  "Your texts are off, so you won't get any other texts from TraderTexts, alerts included, until you text START or turn them back on in your settings.";
 
 /**
  * The reply to a code that matches no waiting login for its sender. It's
@@ -320,7 +323,7 @@ export async function answerLoginCodeCommand(text: NewInboundText): Promise<bool
   if (!code) return false;
 
   const verified = await verifyLoginCode(code, text.from);
-  // A login is confirmed even to someone who texted STOP: they just asked
+  // A login is confirmed even to someone whose texts are off: they just asked
   // for it, and the reply reminds them their texts are off. A refused code
   // isn't, so the opt-out guard stops that reply.
   const textsOff = verified && (await isOptedOut(text.from));
