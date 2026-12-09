@@ -35,6 +35,8 @@ export function helpReply(): string {
     "- alerts: your pending alerts",
     "- watchlist crypto btc eth: save a watchlist",
     "- A watchlist's name: its prices",
+    "- crypto day or crypto month: with the 24h or 30-day change",
+    "- watchlist format percent, dollars or both: how changes show",
     "- watchlists: your watchlists",
     "- delete watchlist crypto: delete it",
     "Not financial advice.",
