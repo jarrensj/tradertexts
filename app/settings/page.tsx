@@ -4,9 +4,11 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { isOptedOut } from "@/lib/opt-outs";
 import { describeHandle, getSessionHandle } from "@/lib/session";
+import { DEFAULT_SETTINGS, getUserSettings } from "@/lib/user-settings";
 import { logOut } from "../login/actions";
 import styles from "./settings.module.css";
 import { TextsForm } from "./texts-form";
+import { WatchlistMovesForm } from "./watchlist-moves-form";
 
 export const metadata: Metadata = {
   title: "Settings · TraderTexts",
@@ -36,11 +38,12 @@ async function Settings() {
   if (!handle) redirect("/login?from=/settings");
 
   let textsOff = false;
+  let settings = DEFAULT_SETTINGS;
   let loaded = true;
   try {
-    textsOff = await isOptedOut(handle);
+    [textsOff, settings] = await Promise.all([isOptedOut(handle), getUserSettings(handle)]);
   } catch (error) {
-    console.error("Loading whether texts are off failed", error);
+    console.error("Loading settings failed", error);
     loaded = false;
   }
 
@@ -48,7 +51,10 @@ async function Settings() {
     <>
       <p className={styles.lede}>Logged in as {describeHandle(handle)}.</p>
       {loaded ? (
-        <TextsForm off={textsOff} />
+        <>
+          <TextsForm off={textsOff} />
+          <WatchlistMovesForm on={settings.showWatchlistMoves} />
+        </>
       ) : (
         <p role="alert" className={styles.error}>
           Couldn&apos;t load your settings. Reload the page to try again.
