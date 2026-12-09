@@ -7,7 +7,9 @@ import styles from "./landing.module.css";
 
 // Pages for people who are logged in, linked before "log out". Adding a
 // page is one line here.
-const ACCOUNT_LINKS: { href: Route; label: string }[] = [];
+const ACCOUNT_LINKS: { href: Route; label: string }[] = [
+  { href: "/position", label: "position" },
+];
 
 /**
  * The landing page's top right: "log in", or "log out" once logged in.

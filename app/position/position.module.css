@@ -1,0 +1,84 @@
+/* /position: what /settings' look doesn't already have (it shares that
+   module for the page, card, sections and buttons). */
+
+/* The file picker: a dashed drop area holding the native input. */
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px dashed rgba(245, 245, 247, 0.3);
+  border-radius: 16px;
+  background: rgba(245, 245, 247, 0.04);
+  cursor: pointer;
+}
+
+.picker:focus-within {
+  outline: 2px solid #0a84ff;
+  outline-offset: 3px;
+}
+
+.pickerLabel {
+  color: #f5f5f7;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.file {
+  width: 100%;
+  color: #c7c7cc;
+  font: inherit;
+  font-size: 15px;
+}
+
+.file::file-selector-button {
+  margin-right: 12px;
+  padding: 8px 14px;
+  border: 1px solid rgba(245, 245, 247, 0.3);
+  border-radius: 10px;
+  background: transparent;
+  color: #f5f5f7;
+  font: inherit;
+  cursor: pointer;
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Empty until a read, without leaving a gap (and still there for screen
+   readers to announce into). */
+.result:empty {
+  margin-top: -10px;
+}
+
+.message {
+  margin: 0;
+  color: #f5f5f7;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The command to text, easy to select in one tap. */
+.command {
+  display: block;
+  padding: 14px 16px;
+  border: 1px solid rgba(48, 209, 88, 0.45);
+  border-radius: 16px;
+  background: rgba(48, 209, 88, 0.08);
+  color: #f5f5f7;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
