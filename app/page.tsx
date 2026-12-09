@@ -1,4 +1,5 @@
-import { SeaLife, WHALE_SHARK_PIXELS } from "./sea-life";
+import { SeaLife } from "./sea-life";
+import { WHALE_SHARK_PIXELS } from "./whale-shark";
 import { ChatDemo } from "./chat-demo";
 import { demoThread } from "./demo-thread";
 import styles from "./landing.module.css";
