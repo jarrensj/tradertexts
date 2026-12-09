@@ -63,3 +63,55 @@ export async function getUsdPrices(coins: Coin[]): Promise<Map<number, number>> 
   }
   return prices;
 }
+
+/** A DEX-traded token's market data. Numbers are USD; null when unknown. */
+export type DexToken = {
+  name: string;
+  symbol: string;
+  priceUsd: number | null;
+  marketCapUsd: number | null;
+};
+
+/**
+ * A token's market data from CoinMarketCap's DEX API, by contract address on
+ * a platform (e.g. "robinhood" for Robinhood Chain). Null when CoinMarketCap
+ * has no data for the address (that lookup costs no credit); one API credit
+ * otherwise. Throws if the request fails.
+ */
+export async function getDexToken(
+  platform: string,
+  address: string,
+): Promise<DexToken | null> {
+  const apiKey = process.env.COINMARKETCAP_API_KEY;
+  if (!apiKey) throw new Error("COINMARKETCAP_API_KEY is not set");
+
+  const params = new URLSearchParams({ platform, address });
+  const response = await fetch(`${API_URL}/v1/dex/token?${params}`, {
+    headers: { "X-CMC_PRO_API_KEY": apiKey, Accept: "application/json" },
+  });
+  // { status: { error_code: "0", ... }, data: { n, sym, p, mcap, ... } },
+  // with an empty data object for addresses it doesn't know. Numbers are
+  // strings.
+  const body = (await response.json()) as {
+    status?: { error_code?: string | number; error_message?: string | null };
+    data?: { n?: string; sym?: string; p?: string; mcap?: string };
+  };
+  if (!response.ok || Number(body.status?.error_code ?? 0) !== 0) {
+    throw new Error(
+      `CoinMarketCap DEX token lookup failed (${response.status}): ${body.status?.error_message ?? "no details"}`,
+    );
+  }
+  const data = body.data;
+  if (!data?.n || !data.sym) return null;
+  return {
+    name: data.n,
+    symbol: data.sym,
+    priceUsd: positiveNumber(data.p),
+    marketCapUsd: positiveNumber(data.mcap),
+  };
+}
+
+function positiveNumber(value: string | number | undefined): number | null {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
