@@ -20,7 +20,16 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body>{children}</body>
+      {/* A column, so each page fills the space above the footer. */}
+      <body className="flex min-h-screen flex-col">
+        {children}
+        <footer className="px-4 py-6 text-center text-xs opacity-60">
+          Not financial advice. Prices, alerts and other information come from
+          third parties and may be delayed, incomplete or wrong. Trading
+          involves risk: you&apos;re responsible for your own decisions, and
+          trader texts isn&apos;t responsible for any losses.
+        </footer>
+      </body>
     </html>
   );
 }

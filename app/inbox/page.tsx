@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "inbox · trader texts" };
 // the team texts this number: the app now stores senders' numbers and texts.
 export default function InboxPage() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col gap-4 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-4 px-4 py-10">
       <h1>inbox</h1>
       <Suspense fallback={<p>Loading…</p>}>
         <InboundTexts />
