@@ -1,8 +1,9 @@
 import "server-only";
 
-import { getDexToken } from "./coinmarketcap";
+import { getDexToken, type DexToken } from "./coinmarketcap";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
+import { getRobinhoodToken, type RobinhoodToken } from "./robinhood-tokens";
 
 /** A text that's just a token contract address (0x + 40 hex digits). */
 const ADDRESS = /^0x[0-9a-f]{40}$/i;
@@ -37,19 +38,34 @@ function shortAddress(address: string): string {
 }
 
 /**
- * The reply to a Robinhood Chain token address: its market cap and price,
- * from CoinMarketCap's DEX data.
+ * The reply to a Robinhood Chain token address: its market cap and price.
+ * CoinMarketCap's DEX data comes first; for Robinhood stock tokens,
+ * Robinhood's own prices and the onchain supply fill in when CoinMarketCap
+ * fails or doesn't know the token.
  */
 export async function tokenReply(address: string): Promise<string> {
-  let token;
+  let failures = 0;
+  let token: DexToken | RobinhoodToken | null = null;
+
   try {
     token = await getDexToken("robinhood", address);
   } catch (error) {
+    failures++;
     console.error("CoinMarketCap token lookup failed", error);
-    return "Couldn't look up that token right now. Try again in a minute.";
   }
   if (!token) {
-    return `No market data for ${shortAddress(address)} on Robinhood Chain. It may not be a token, or it isn't trading yet.`;
+    try {
+      token = await getRobinhoodToken(address);
+    } catch (error) {
+      failures++;
+      console.error("Robinhood token lookup failed", error);
+    }
+  }
+
+  if (!token) {
+    return failures === 2
+      ? "Couldn't look up that token right now. Try again in a minute."
+      : `No market data for ${shortAddress(address)} on Robinhood Chain. It may not be a token, or it isn't trading yet.`;
   }
 
   const marketCap =
