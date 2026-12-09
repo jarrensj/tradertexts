@@ -53,18 +53,21 @@ export function alertCommand(text: string | null): AlertRequest | null {
   return { coin, targetUsd };
 }
 
-const TARGET_USD = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
+/** A target price: whole dollars ("$50,000"), or with cents ("$2,000.50"). */
+function formatTarget(usd: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: Number.isInteger(usd) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(usd);
+}
 
 type Direction = "above" | "below";
 
 /** An alert's condition as the texts about it word it: "above $50,000". */
 function alertCondition(direction: Direction, targetUsd: number): string {
-  return `${direction} ${TARGET_USD.format(targetUsd)}`;
+  return `${direction} ${formatTarget(targetUsd)}`;
 }
 
 /**
@@ -108,7 +111,7 @@ export async function answerAlertCommand(text: NewInboundText): Promise<boolean>
     return true;
   }
 
-  const target = TARGET_USD.format(targetUsd);
+  const target = formatTarget(targetUsd);
   if (price === targetUsd) {
     await reply(`${coin.name} (${coin.symbol}) is at ${target} right now.`);
     return true;
@@ -246,7 +249,7 @@ export async function checkPriceAlerts(): Promise<AlertCheck> {
     try {
       await replyInConversation({
         conversationId: alert.conversation_id,
-        text: `${coin.symbol} alert: ${coin.name} is ${USD.format(price)}, ${alert.direction === "above" ? "up" : "down"} to your ${TARGET_USD.format(target)} target.`,
+        text: `${coin.symbol} alert: ${coin.name} is ${USD.format(price)}, ${alert.direction} your ${formatTarget(target)} target.`,
         idempotencyKey: `alert-fired-${alert.id}`,
       });
       result.fired++;
