@@ -1,7 +1,26 @@
 import "server-only";
 
+import { cacheLife } from "next/cache";
+
 // CoinMarketCap's API, for crypto prices. Docs: https://coinmarketcap.com/api/
 const API_URL = "https://pro-api.coinmarketcap.com";
+
+/**
+ * How long, in seconds, an answer from CoinMarketCap is reused before it's
+ * asked again: 55, or PRICE_CACHE_SECONDS if that's set (tests shorten it).
+ * Answers are kept with "use cache: remote", which on Vercel is its Runtime
+ * Cache, so every instance shares them: texts, the alert check and the
+ * landing page within the same minute share one lookup. A price can be up
+ * to this old. It's just under the alert check's one minute, so each check
+ * gets a newer price than the last one did. A failed lookup isn't kept, so
+ * the next one tries again.
+ */
+const CACHE_SECONDS = cacheSeconds(process.env.PRICE_CACHE_SECONDS);
+
+function cacheSeconds(value: string | undefined): number {
+  const seconds = Number(value);
+  return value && Number.isFinite(seconds) && seconds > 0 ? seconds : 55;
+}
 
 /** A coin, by CoinMarketCap id (ids are stable; symbols can be shared). */
 export type Coin = { id: number; symbol: string; name: string };
@@ -48,20 +67,48 @@ export function coinById(id: number): Coin | null {
   return COINS.find((coin) => coin.id === id) ?? null;
 }
 
-/** The coin's latest USD price. Costs one API credit. */
+/**
+ * The coin's latest USD price, from the lookup getUsdPrices shares. Throws if
+ * that fails or CoinMarketCap left this coin out.
+ */
 export async function getUsdPrice(coin: Coin): Promise<number> {
-  const prices = await getUsdPrices([coin]);
-  return prices.get(coin.id)!;
+  const price = (await getUsdPrices([coin])).get(coin.id);
+  if (price === undefined) throw new Error(`CoinMarketCap has no ${coin.symbol} price`);
+  return price;
 }
 
 /**
- * The latest USD price of each coin, by id, in one request: one API credit
- * however many coins are asked for. Throws unless every coin has a price.
+ * The latest USD price of each of these coins that has one, by id. Every
+ * coin the app knows is looked up together and shared for CACHE_SECONDS, so
+ * this costs one API credit at most, and none if anything asked in the last
+ * minute. A coin CoinMarketCap left out is just missing, so a caller can say
+ * it couldn't get that one and still show the rest. Throws if the request
+ * fails.
  */
-export async function getUsdPrices(coins: Coin[]): Promise<Map<number, number>> {
+export async function getUsdPrices(coins: readonly Coin[]): Promise<Map<number, number>> {
+  const prices = new Map<number, number>();
+  if (coins.length === 0) return prices;
+  const known = await knownCoinPrices();
+  for (const coin of coins) {
+    const price = known[coin.id];
+    if (price !== undefined) prices.set(coin.id, price);
+  }
+  return prices;
+}
+
+/**
+ * The latest USD price of every coin the app knows, by id, in one request:
+ * one API credit (CoinMarketCap charges one per 100 or more coins returned).
+ * Shared by everyone for CACHE_SECONDS. Throws, so nothing is kept, if the
+ * request fails or no price comes back.
+ */
+async function knownCoinPrices(): Promise<Record<number, number>> {
+  "use cache: remote";
+  cacheLife({ revalidate: CACHE_SECONDS, expire: CACHE_SECONDS });
+
   const apiKey = process.env.COINMARKETCAP_API_KEY;
   if (!apiKey) throw new Error("COINMARKETCAP_API_KEY is not set");
-  const ids = [...new Set(coins.map((coin) => coin.id))];
+  const ids = COINS.map((coin) => coin.id);
 
   const response = await fetch(
     `${API_URL}/v2/cryptocurrency/quotes/latest?id=${ids.join(",")}&convert=USD`,
@@ -72,14 +119,14 @@ export async function getUsdPrices(coins: Coin[]): Promise<Map<number, number>> 
     status?: { error_code?: number; error_message?: string | null };
     data?: Record<string, { quote?: { USD?: { price?: number } } }>;
   };
-  const prices = new Map<number, number>();
+  const prices: Record<number, number> = {};
   for (const id of ids) {
     const price = body.data?.[id]?.quote?.USD?.price;
-    if (typeof price === "number") prices.set(id, price);
+    if (typeof price === "number") prices[id] = price;
   }
-  if (!response.ok || body.status?.error_code || prices.size !== ids.length) {
+  if (!response.ok || body.status?.error_code || Object.keys(prices).length === 0) {
     throw new Error(
-      `CoinMarketCap quote for ${ids.join(",")} failed (${response.status}): ${body.status?.error_message ?? "missing prices"}`,
+      `CoinMarketCap quote for ${ids.join(",")} failed (${response.status}): ${body.status?.error_message ?? "no prices"}`,
     );
   }
   return prices;
@@ -97,12 +144,17 @@ export type DexToken = {
  * A token's market data from CoinMarketCap's DEX API, by contract address on
  * a platform (e.g. "robinhood" for Robinhood Chain). Null when CoinMarketCap
  * has no data for the address (that lookup costs no credit); one API credit
- * otherwise. Throws if the request fails.
+ * otherwise. Shared by everyone for CACHE_SECONDS per address (as written),
+ * so a token looked up in the last minute costs nothing. Throws, so nothing
+ * is kept, if the request fails.
  */
 export async function getDexToken(
   platform: string,
   address: string,
 ): Promise<DexToken | null> {
+  "use cache: remote";
+  cacheLife({ revalidate: CACHE_SECONDS, expire: CACHE_SECONDS });
+
   const apiKey = process.env.COINMARKETCAP_API_KEY;
   if (!apiKey) throw new Error("COINMARKETCAP_API_KEY is not set");
 
