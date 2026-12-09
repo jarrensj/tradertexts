@@ -1,0 +1,207 @@
+/* /login: the landing page's night-sea backdrop, with one centered column. */
+
+.page {
+  --ios-blue: #0a84ff;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 0 24px 24px;
+  color: #f5f5f7;
+  background:
+    radial-gradient(ellipse 90% 55% at 50% -8%, rgba(64, 156, 255, 0.28), transparent 70%),
+    linear-gradient(180deg, #0a2038 0%, #06121f 70%);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+    system-ui, sans-serif;
+}
+
+/* The footer sits below the page, so give it the same backdrop. */
+:global(body):has(.page) {
+  background: #06121f;
+  color: #ededed;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  height: 72px;
+}
+
+.wordmark {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.wordmark:focus-visible,
+.cta:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid var(--ios-blue);
+  outline-offset: 3px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(100%, 420px);
+  margin: auto;
+  padding: 24px 0 56px;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: clamp(34px, 6vh, 48px);
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+}
+
+.lede {
+  margin: 0;
+  color: #c7c7cc;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+/* The code, as the blue bubble it'll be once it's sent. */
+.bubbleRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.bubble {
+  position: relative;
+  margin: 0;
+  padding: 10px 22px 12px;
+  border-radius: 26px;
+  background: var(--ios-blue);
+  color: #ffffff;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: clamp(40px, 11vw, 52px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+  line-height: 1.1;
+}
+
+/* The tail, as on the landing page's bubbles. */
+.bubble::before {
+  content: "";
+  position: absolute;
+  right: -6px;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  background: var(--ios-blue);
+  mask: radial-gradient(circle at 100% 0, transparent 19.5px, #000 20px);
+}
+
+.to {
+  margin: -6px 0 0;
+  color: #8e8e93;
+  font-size: 15px;
+  text-align: right;
+}
+
+.to strong {
+  color: #f5f5f7;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cta,
+.secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 58px;
+  border-radius: 16px;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+
+.cta {
+  border: 0;
+  background: #f5f5f7;
+  color: #0f0f11;
+}
+
+.cta:hover {
+  background: #ffffff;
+}
+
+.secondary {
+  border: 1px solid rgba(245, 245, 247, 0.3);
+  background: transparent;
+  color: #f5f5f7;
+}
+
+.secondary:hover {
+  background: rgba(245, 245, 247, 0.08);
+}
+
+.cta:active,
+.secondary:active {
+  transform: scale(0.98);
+}
+
+.cta:disabled,
+.secondary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: #c7c7cc;
+  font-size: 15px;
+}
+
+/* A dot that breathes while the page waits for the text. */
+.pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #30d158;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pulse {
+    animation: breathe 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.note {
+  margin: 0;
+  color: #8e8e93;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.error {
+  margin: 0;
+  color: #ff6961;
+  font-size: 15px;
+  line-height: 1.45;
+}
