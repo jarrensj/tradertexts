@@ -21,8 +21,8 @@ const MAX_LISTS_PER_HANDLE = 10;
 const NAME = /^[a-z0-9_-]{1,20}$/;
 
 // Words that are commands, or are kept for them, so a watchlist with one of
-// these names could never be shown: alerts, watchlists, STOP and START, and
-// cancelling. Anything helpCommand, priceCommand, tokenCommand or
+// these names could never be shown: alerts, watchlists, groups, STOP and
+// START, and cancelling. Anything helpCommand, priceCommand, tokenCommand or
 // loginCodeCommand accepts is refused too, through those parsers, so new
 // coins, help words and login codes stay off-limits without a change here.
 const RESERVED_NAMES = new Set([
@@ -30,6 +30,8 @@ const RESERVED_NAMES = new Set([
   "alerts",
   "watchlist",
   "watchlists",
+  "group",
+  "groups",
   "delete",
   "remove",
   "stop",
