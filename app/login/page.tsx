@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { currentCode, LOGIN_COOKIE, type ShownCode } from "@/lib/login-challenges";
+import { formatPhone } from "@/lib/phone";
 import { getSessionHandle, isSessionConfigured } from "@/lib/session";
 import account from "../account.module.css";
 import styles from "./login.module.css";
@@ -60,7 +61,8 @@ async function LoginState({
     );
   }
 
-  // A code this browser was already shown, so a reload keeps it.
+  // A code this browser was already shown, so a reload keeps it. Without
+  // one, the panel asks for a phone number first.
   let shown: ShownCode | null = null;
   try {
     shown = await currentCode((await cookies()).get(LOGIN_COOKIE)?.value);
@@ -73,16 +75,10 @@ async function LoginState({
       <h1 className={account.title}>Log in</h1>
       <LoginPanel
         number={number}
-        displayNumber={formatNumber(number)}
+        displayNumber={formatPhone(number)}
         initial={shown}
         returnTo={to}
       />
     </>
   );
-}
-
-/** A US number in its usual (xxx) xxx-xxxx form; others as given. */
-function formatNumber(e164: string): string {
-  const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164);
-  return us ? `(${us[1]}) ${us[2]}-${us[3]}` : e164;
 }

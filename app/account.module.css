@@ -68,6 +68,11 @@
   line-height: 1.45;
 }
 
+/* Focus moves to the instructions when a login code shows; no ring for that. */
+.lede:focus {
+  outline: none;
+}
+
 .cta,
 .secondary {
   display: flex;
