@@ -48,16 +48,17 @@ export function isOptedOutError(error: unknown): boolean {
 
 /**
  * The only texts that may go to someone who opted out: replies to HELP,
- * which carriers expect answered regardless, and the one confirmation of
- * their STOP.
+ * which carriers expect answered regardless, the one confirmation of their
+ * STOP, and the reply to a login code they texted in.
  */
 export type OptedOutException = "help reply" | "opt-out confirmation" | "login reply";
 
 /**
  * The opt-out guard: throws an OptedOutError if `to` opted out (texted
- * STOP), unless the text is one of the exceptions. Every send function here
- * calls it before anything goes to msgbubbles, so any new way of texting
- * people must use them rather than the API directly.
+ * STOP, or turned texts off at /settings), unless the text is one of the
+ * exceptions. Every send function here calls it before anything goes to
+ * msgbubbles, so any new way of texting people must use them rather than
+ * the API directly.
  */
 async function guardOptOut(to: string, exception?: OptedOutException): Promise<void> {
   if (exception) return;
