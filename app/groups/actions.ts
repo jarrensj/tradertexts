@@ -324,7 +324,7 @@ export async function deleteGroupAction(
   const handle = await requireHandle(slug);
   const typed = field(form, "confirm");
   const echo = typed.length <= MAX_ECHO ? typed : "";
-  if (!slug) return { ok: false, message: FORBIDDEN };
+  if (!slug) return { ok: false, message: "Only the group's owner can delete it." };
 
   let result;
   try {

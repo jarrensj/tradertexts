@@ -297,6 +297,7 @@ export type CreateResult =
 
 /** Makes a group named `typed` with `handle` as its owner. */
 export async function createGroup(handle: string, typed: string): Promise<CreateResult> {
+  // Groups are for sharing with people by username, never by number.
   if (!(await getUsername(handle))) return { status: "no-username" };
   const checked = checkSlug(typed);
   if ("error" in checked) return { status: "refused", reason: checked.error };
