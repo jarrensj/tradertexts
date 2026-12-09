@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getDexToken, getUsdPrices, type Coin } from "./coinmarketcap";
+import { greetingCommand } from "./greeting-command";
 import { helpCommand } from "./help-command";
 import { loginCodeCommand } from "./login-challenges";
 import type { NewInboundText } from "./inbound-texts";
@@ -25,9 +26,10 @@ const NAME = /^[a-z0-9_-]{1,20}$/;
 // Words that are commands, or are kept for them, so a watchlist with one of
 // these names could never be shown: alerts, watchlists, STOP and START, and
 // cancelling. Anything helpCommand, priceCommand, tokenCommand,
-// loginCodeCommand or optOutKeyword ("end", "yes", ...) accepts is refused
-// too, through those parsers, so new coins, help words, login codes and
-// opt-out words stay off-limits without a change here.
+// loginCodeCommand, optOutKeyword ("end", "yes", ...) or greetingCommand
+// ("hi", "gm", ...) accepts is refused too, through those parsers, so new
+// coins, help words, login codes, opt-out words and greetings stay
+// off-limits without a change here.
 const RESERVED_NAMES = new Set([
   "alert",
   "alerts",
@@ -65,7 +67,8 @@ function refusedName(name: string): string | null {
     helpCommand(name) ||
     tokenCommand(name) ||
     loginCodeCommand(name) ||
-    optOutKeyword(name)
+    optOutKeyword(name) ||
+    greetingCommand(name)
   ) {
     return `"${name}" is already a command, so it can't name a watchlist. Pick another name.`;
   }

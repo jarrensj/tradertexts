@@ -4,8 +4,8 @@ import { getDb } from "./supabase";
 
 // A person's profile, what friends will see of them, keyed by the handle
 // their login session holds. Callers pass the handle from
-// getSessionHandle(), never one from a form, so nobody can read or change
-// someone else's profile.
+// getSessionHandle(), or a text's sender to answer them, never one from a
+// form, so nobody can read or change someone else's profile.
 
 /** The username `handle` has set, or null if they haven't picked one. */
 export async function getUsername(handle: string): Promise<string | null> {
