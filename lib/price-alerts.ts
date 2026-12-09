@@ -62,13 +62,9 @@ const TARGET_USD = new Intl.NumberFormat("en-US", {
 
 type Direction = "above" | "below";
 
-/** An alert as the texts about it name it: "BTC rises to $50,000". */
-function describeAlert(
-  symbol: string,
-  direction: Direction,
-  targetUsd: number,
-): string {
-  return `${symbol} ${direction === "above" ? "rises" : "falls"} to ${TARGET_USD.format(targetUsd)}`;
+/** An alert's condition as the texts about it word it: "above $50,000". */
+function alertCondition(direction: Direction, targetUsd: number): string {
+  return `${direction} ${TARGET_USD.format(targetUsd)}`;
 }
 
 /**
@@ -134,7 +130,7 @@ export async function answerAlertCommand(text: NewInboundText): Promise<boolean>
   if (error) throw new Error(`Saving a price alert failed: ${error.message}`);
 
   await reply(
-    `Alert set: I'll text you when ${describeAlert(coin.symbol, direction, targetUsd)}. It's ${USD.format(price)} now.`,
+    `Alert set: I'll text you when ${coin.symbol} is ${alertCondition(direction, targetUsd)}. It's ${USD.format(price)} now.`,
   );
   return true;
 }
@@ -160,7 +156,7 @@ export function listAlertsReply(alerts: ListedAlert[]): string {
   }
   const lines = alerts.map(
     (alert) =>
-      `- ${describeAlert(alert.coin_symbol, alert.direction, Number(alert.target_usd))}`,
+      `- ${alert.coin_symbol} ${alertCondition(alert.direction, Number(alert.target_usd))}`,
   );
   const count = alerts.length === 1 ? "1 alert" : `${alerts.length} alerts`;
   return [`You have ${count} waiting:`, ...lines].join("\n");
