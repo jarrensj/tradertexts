@@ -4,7 +4,10 @@ name: Supabase migrations
 # they land on main. Also runs when this workflow changes, so merging it
 # applies anything already pending, and can be started by hand from the
 # Actions tab. `supabase db push` only applies migrations the database hasn't
-# recorded yet, so re-running it is safe.
+# recorded yet, so re-running it is safe. With --include-all it also applies
+# one numbered below the newest applied migration, so PRs can merge in any
+# order. Their numbers only need to be unique, and ascending within a chain
+# of PRs that build on each other.
 on:
   push:
     branches: [main]
@@ -49,4 +52,4 @@ jobs:
             echo "No migrations yet; nothing to push."
             exit 0
           fi
-          supabase db push --db-url "$SUPABASE_DB_URL" --yes
+          supabase db push --db-url "$SUPABASE_DB_URL" --include-all --yes
