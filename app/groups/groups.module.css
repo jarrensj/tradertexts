@@ -1,0 +1,288 @@
+/* /groups and each group's page: the same night-sea look and centered
+   column as /login and /settings, with a list of groups. */
+
+.page {
+  --ios-blue: #0a84ff;
+  --line: rgba(245, 245, 247, 0.12);
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 0 24px 24px;
+  color: #f5f5f7;
+  background:
+    radial-gradient(ellipse 90% 55% at 50% -8%, rgba(64, 156, 255, 0.28), transparent 70%),
+    linear-gradient(180deg, #0a2038 0%, #06121f 70%);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+    system-ui, sans-serif;
+}
+
+/* The footer sits below the page, so give it the same backdrop. */
+:global(body):has(.page) {
+  background: #06121f;
+  color: #ededed;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 72px;
+}
+
+.wordmark {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.nav {
+  display: flex;
+  gap: 18px;
+  color: #c7c7cc;
+  font-size: 15px;
+}
+
+.nav a:hover,
+.link:hover {
+  color: #ffffff;
+}
+
+.wordmark:focus-visible,
+.nav a:focus-visible,
+.link:focus-visible,
+.groupLink:focus-visible,
+.cta:focus-visible,
+.danger:focus-visible {
+  outline: 2px solid var(--ios-blue);
+  outline-offset: 3px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(100%, 460px);
+  margin: 0 auto auto;
+  padding: 24px 0 56px;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: clamp(34px, 6vh, 48px);
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+}
+
+.lede {
+  margin: 0;
+  color: #c7c7cc;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.note {
+  margin: 0;
+  color: #8e8e93;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.link {
+  color: var(--ios-blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* One part of a page: groups, a form. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.sectionTitle {
+  margin: 0;
+  color: #8e8e93;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  list-style: none;
+  overflow: hidden;
+}
+
+/* A row that's a link to a group's page. */
+.groupLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 12px 16px;
+}
+
+.groupLink:hover {
+  background: rgba(245, 245, 247, 0.06);
+}
+
+li + li > .groupLink {
+  border-top: 1px solid var(--line);
+}
+
+.name {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 16px;
+  color: #8e8e93;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* A whole form: a field, its hint, and big buttons. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.label {
+  color: #f5f5f7;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.input {
+  width: 100%;
+  height: 58px;
+  padding: 0 18px;
+  border: 1px solid rgba(245, 245, 247, 0.3);
+  border-radius: 16px;
+  background: rgba(245, 245, 247, 0.06);
+  color: #f5f5f7;
+  /* 16px or more, so phones don't zoom in on focus. */
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 20px;
+}
+
+.input:focus {
+  border-color: var(--ios-blue);
+  outline: 2px solid var(--ios-blue);
+  outline-offset: 0;
+}
+
+.input[aria-invalid="true"] {
+  border-color: #ff6961;
+}
+
+.hint {
+  margin: 0;
+  color: #8e8e93;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.error,
+.saved {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.error {
+  color: #ff6961;
+}
+
+.saved {
+  color: #30d158;
+}
+
+/* Empty until something's done, without leaving a gap. */
+.form .saved:empty {
+  margin-top: -10px;
+}
+
+.wideButtons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cta,
+.danger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 58px;
+  margin-top: 4px;
+  border-radius: 16px;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+
+.cta {
+  border: 0;
+  background: #f5f5f7;
+  color: #0f0f11;
+}
+
+.cta:hover {
+  background: #ffffff;
+}
+
+.danger {
+  border: 1px solid rgba(255, 105, 97, 0.55);
+  background: transparent;
+  color: #ff6961;
+}
+
+.danger:hover {
+  background: rgba(245, 245, 247, 0.08);
+}
+
+.cta:active,
+.danger:active {
+  transform: scale(0.98);
+}
+
+.cta:disabled,
+.danger:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Deleting, set apart from the rest. */
+.endZone {
+  margin-top: 18px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
