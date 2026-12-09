@@ -110,12 +110,12 @@ export async function joinAction(
   switch (result.status) {
     case "joined":
       refresh();
-      return { ok: true, message: `You're in ${result.slug}.`, typed: "" };
+      return { ok: true, message: `You're in ${result.slug}. Its alerts will come by text.`, typed: "" };
     case "requested":
       refresh();
       return {
         ok: true,
-        message: `Asked to join ${result.slug}. Its owner or an admin has to approve you.`,
+        message: `Asked to join ${result.slug}. Its owner or an admin has to approve you, and you'll get a text if they do.`,
         typed: "",
       };
     case "already-active":
@@ -212,14 +212,16 @@ export async function inviteAction(
       refresh();
       return {
         ok: true,
-        message: `Invited @${result.username}. They can join from their Groups page.`,
+        message: `Invited @${result.username}. They got a text and can join by texting back.`,
         typed: "",
       };
     case "approved":
       refresh();
       return {
         ok: true,
-        message: `@${result.username} had asked to join, so they're in now.`,
+        message: result.texted
+          ? `@${result.username} had asked to join, so they're in now. They got a text saying so.`
+          : `@${result.username} had asked to join, so they're in now. Their text didn't go through.`,
         typed: "",
       };
     case "forbidden":
@@ -236,6 +238,10 @@ export async function inviteAction(
       return refused(
         `@${result.username} declined or left this group, so it can't invite them again. They can ask to join.`,
       );
+    case "invited-lately":
+      return refused(`This group invited @${result.username} in the last day. Try again tomorrow.`);
+    case "unreachable":
+      return refused(`Couldn't reach @${result.username} by text.`);
     case "group-full":
       return refused(
         `This group is full: up to ${MAX_MEMBERS} people, counting open invites. Cancel an invite or remove someone first.`,
@@ -286,7 +292,9 @@ export async function manageAction(
       refresh();
       const name = `@${result.username}`;
       const messages: Record<MemberAction, string> = {
-        approve: `Approved ${name}.`,
+        approve: result.texted
+          ? `Approved ${name}. They got a text saying so.`
+          : `Approved ${name}. Their text didn't go through.`,
         decline: `Declined ${name}'s request.`,
         "cancel-invite": `Cancelled ${name}'s invite.`,
         remove: `Removed ${name}.`,

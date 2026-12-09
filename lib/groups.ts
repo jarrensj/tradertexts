@@ -1,13 +1,15 @@
 import "server-only";
 
 import { checkSlug } from "./group-slugs";
+import { handleKey, textPerson } from "./group-texts";
 import { getUsername } from "./profiles";
 import { getDb } from "./supabase";
 
 // Groups and who's in them. Every function takes the acting person's handle
-// from their login session, never from a form, and checks their role
-// itself, so pages and Server Functions can't do more than that person
-// may. Nothing here returns a handle to show: people are named by username.
+// from their login session or the text they sent, never from a form, and
+// checks their role itself, so pages, Server Functions and text commands
+// can't do more than that person may. Nothing here returns a handle to
+// show: people are named by username.
 
 /** People in one group at once, owner included. */
 export const MAX_MEMBERS = 50;
@@ -25,6 +27,8 @@ export const MAX_GROUPS = 20;
 export const MAX_REQUESTS_PER_PERSON = 5;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long after a group's invite text it can't text that person another. */
+const INVITE_GAP_MS = DAY_MS;
 /**
  * How long after being removed, having a request turned down or having an
  * invite cancelled, someone can't ask to join that group again. The group
@@ -137,7 +141,7 @@ async function moveMember(
   return data.length > 0;
 }
 
-/** Someone's groups, invites and requests, as /groups lists them. */
+/** Someone's groups, invites and requests, as /groups and "groups" list them. */
 export type MyGroups = {
   groups: { slug: string; role: Role; requests: number }[];
   invites: { slug: string; invitedBy: string | null }[];
@@ -321,7 +325,7 @@ export async function createGroup(handle: string, typed: string): Promise<Create
 
 /**
  * Deletes a group, with its members and invites, if `handle` owns it and
- * `confirm` is its name typed again.
+ * `confirm` is its name typed again. Members aren't texted.
  */
 export async function deleteGroup(
   handle: string,
@@ -360,7 +364,8 @@ export async function joinGroup(
   slug: string,
   { inviteOnly = false }: { inviteOnly?: boolean } = {},
 ): Promise<JoinResult> {
-  // Other members will see them by username.
+  // Other members will see them by username, and texts only go to people
+  // with one.
   if (!(await getUsername(handle))) return { status: "no-username" };
   const group = await findGroup(slug);
   if (!group) return { status: "no-group", slug };
@@ -436,20 +441,36 @@ export async function leaveGroup(
 // ---------- inviting ----------
 
 export type InviteResult =
-  | { status: "invited" | "approved"; username: string }
+  | { status: "invited"; username: string }
+  | { status: "approved"; username: string; texted: boolean }
   | {
-      status: "no-user" | "already-active" | "already-invited" | "opted-out";
+      status:
+        | "no-user"
+        | "already-active"
+        | "already-invited"
+        | "opted-out"
+        | "invited-lately"
+        | "unreachable";
       username: string;
     }
   | {
       status: "forbidden" | "self" | "group-full" | "invites-full" | "too-many-today" | "changed";
     };
 
+/** The text someone gets when they're invited. */
+export function inviteText(inviter: string, slug: string): string {
+  return `@${inviter} invited you to the "${slug}" group on TraderTexts. Text "join ${slug}" to get its alerts.`;
+}
+
+/** Today's date in UTC, "2026-12-08", for idempotency keys. */
+const utcDay = () => new Date().toISOString().slice(0, 10);
+
 /**
  * An owner or admin of a group invites someone by username. The invitee
- * sees it on /groups, to join or decline. Someone who already asked to
- * join is approved instead. Someone who declined or left can't be invited
- * again (they can ask to join).
+ * gets one text, and nothing more from the group unless they join. Someone
+ * who already asked to join is approved instead. Someone who declined or
+ * left can't be invited again (they can ask to join), and nobody gets more
+ * than one invite text a day from a group.
  */
 export async function inviteMember(
   handle: string,
@@ -459,8 +480,8 @@ export async function inviteMember(
   const group = await findGroup(slug);
   const mine = group ? await findMember(group.id, handle) : null;
   if (!group || !isManager(mine)) return { status: "forbidden" };
-  // Invites name who sent them, by username.
-  if (!(await getUsername(handle))) return { status: "forbidden" };
+  const inviter = await getUsername(handle);
+  if (!inviter) return { status: "forbidden" };
 
   const username = typed.trim().replace(/^@/, "").toLowerCase();
   const invitee = /^[a-z][a-z0-9_]{2,19}$/.test(username) ? await handleOf(username) : null;
@@ -471,10 +492,13 @@ export async function inviteMember(
   if (row?.status === "active") return { status: "already-active", username };
   if (row?.status === "invited") return { status: "already-invited", username };
   if (row?.status === "requested") {
-    const approved = await approve(group, row);
-    return approved === "approved" ? { status: "approved", username } : { status: approved };
+    const approved = await approve(group, row, inviter);
+    return "status" in approved ? approved : { status: "approved", username, texted: approved.texted };
   }
   if (row?.status === "left") return { status: "opted-out", username };
+  if (row?.invited_at && Date.parse(row.invited_at) + INVITE_GAP_MS > Date.now()) {
+    return { status: "invited-lately", username };
+  }
 
   const [active, open, sentToday] = await Promise.all([
     countMembers({ group_id: group.id, status: "active" }),
@@ -484,6 +508,16 @@ export async function inviteMember(
   if (active + open >= MAX_MEMBERS) return { status: "group-full" };
   if (open >= MAX_OPEN_INVITES) return { status: "invites-full" };
   if (sentToday >= MAX_INVITES_PER_DAY) return { status: "too-many-today" };
+
+  // Text first, so a failed text leaves no invite they never heard about.
+  // The key is the group, the person and the day: if saving fails after
+  // the text went out, trying again doesn't text them twice.
+  const texted = await textPerson({
+    handle: invitee,
+    text: inviteText(inviter, group.slug),
+    idempotencyKey: `group-invite-${group.id}-${handleKey(invitee)}-${utcDay()}`,
+  });
+  if (!texted) return { status: "unreachable", username };
 
   const invite = {
     status: "invited" as const,
@@ -515,15 +549,36 @@ async function invitesSentSince(handle: string, since: Date): Promise<number> {
 
 // ---------- managing members ----------
 
-/** Approves a request to join, if the group has room. */
+/** The text someone gets when their request to join is approved. */
+export function approvedText(slug: string, approver: string): string {
+  return `${slug} · @${approver} approved your request, so you're in. Its alerts will come here. Text "leave ${slug}" to leave.`;
+}
+
+/**
+ * Approves a request to join and texts the requester (once: the key is the
+ * request). They're in even if the text fails; `texted` says whether it
+ * went.
+ */
 async function approve(
   group: Group,
   row: MemberRow,
-): Promise<"approved" | "group-full" | "changed"> {
+  approver: string,
+): Promise<{ texted: boolean } | { status: "group-full" | "changed" }> {
   if ((await countMembers({ group_id: group.id, status: "active" })) >= MAX_MEMBERS) {
-    return "group-full";
+    return { status: "group-full" };
   }
-  return (await moveMember(row, { status: "active" })) ? "approved" : "changed";
+  if (!(await moveMember(row, { status: "active" }))) return { status: "changed" };
+  let texted = false;
+  try {
+    texted = await textPerson({
+      handle: row.handle,
+      text: approvedText(group.slug, approver),
+      idempotencyKey: `group-approved-${row.id}-${Date.parse(row.updated_at)}`,
+    });
+  } catch (error) {
+    console.error(`Texting an approval for group ${group.id} failed`, error);
+  }
+  return { texted };
 }
 
 /** What owners and admins can do to someone's row on a group's page. */
@@ -536,7 +591,7 @@ export type MemberAction =
   | "make-member";
 
 export type ManageResult =
-  | { status: "done"; username: string }
+  | { status: "done"; username: string; texted?: boolean }
   | { status: "forbidden" | "gone" | "group-full" | "changed" };
 
 /**
@@ -566,7 +621,7 @@ export async function manageMember(
   if (error) throw new Error(`Loading a group member failed: ${error.message}`);
   const row = data as MemberRow | null;
   if (!row || row.id === mine.id) return { status: "gone" };
-  const names = await usernamesOf([row.handle]);
+  const names = await usernamesOf([row.handle, handle]);
   const username = names.get(row.handle) ?? "someone";
   const done = (moved: boolean): ManageResult =>
     moved ? { status: "done", username } : { status: "changed" };
@@ -574,8 +629,8 @@ export async function manageMember(
   switch (action) {
     case "approve": {
       if (row.status !== "requested") return { status: "gone" };
-      const approved = await approve(group, row);
-      return approved === "approved" ? { status: "done", username } : { status: approved };
+      const approved = await approve(group, row, names.get(handle) ?? "someone");
+      return "status" in approved ? approved : { status: "done", username, texted: approved.texted };
     }
     case "decline":
       if (row.status !== "requested") return { status: "gone" };

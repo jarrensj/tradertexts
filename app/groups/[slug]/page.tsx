@@ -89,7 +89,7 @@ async function Group({ params }: { params: PageProps<"/groups/[slug]">["params"]
         <>
           <p className={styles.lede}>
             {me.invitedBy ? `@${me.invitedBy} invited you` : "You're invited"} to
-            this group.
+            this group. Join to get its alerts by text.
           </p>
           <ActionForm
             wide
@@ -107,7 +107,8 @@ async function Group({ params }: { params: PageProps<"/groups/[slug]">["params"]
       ) : me.status === "requested" ? (
         <>
           <p className={styles.lede}>
-            You asked to join. Its owner or an admin has to approve you.
+            You asked to join. Its owner or an admin has to approve you, and
+            you&apos;ll get a text if they do.
           </p>
           <ActionForm
             wide
@@ -148,8 +149,8 @@ function Inside({ page, role }: { page: GroupPage; role: Person["role"] }) {
   return (
     <>
       <p className={styles.lede}>
-        You&apos;re {ROLE_NAMES[role]}. Nobody here sees anyone&apos;s number,
-        only usernames.
+        You&apos;re {ROLE_NAMES[role]}. Its alerts come to you by text, one to
+        one: nobody here sees anyone&apos;s number.
       </p>
 
       <section className={styles.section} aria-labelledby="members">
@@ -206,7 +207,7 @@ function Inside({ page, role }: { page: GroupPage; role: Person["role"] }) {
                 name: "username",
                 label: "Their username",
                 prefix: "@",
-                hint: `They see the invite on their Groups page, and join from there. Up to ${MAX_MEMBERS} people.`,
+                hint: `They get one text inviting them, and join by texting back. Up to ${MAX_MEMBERS} people.`,
               }}
               buttons={[{ intent: "invite", label: "Invite", tone: "primary" }]}
             />
@@ -246,8 +247,8 @@ function Inside({ page, role }: { page: GroupPage; role: Person["role"] }) {
               Delete this group
             </h2>
             <p className={styles.note}>
-              Everyone in it is removed, and nobody is told. This can&apos;t
-              be undone.
+              Everyone stops getting its texts, and nobody is told. This
+              can&apos;t be undone.
             </p>
             <ActionForm
               wide

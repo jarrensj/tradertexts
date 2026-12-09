@@ -57,8 +57,9 @@ async function Groups() {
   return (
     <>
       <p className={styles.lede}>
-        Share price alerts with friends. People in a group only ever see each
-        other&apos;s usernames, never numbers.
+        Share price alerts with friends. TraderTexts texts each of you on your
+        own, and people in a group only ever see each other&apos;s usernames,
+        never numbers.
       </p>
 
       {invites.length > 0 && (
@@ -150,7 +151,7 @@ async function Groups() {
               field={{
                 name: "slug",
                 label: "Group name",
-                hint: `One word, up to ${MAX_SLUG_LENGTH} letters, numbers, - or _, like “degens”. Not a coin or a command. It can't change later.`,
+                hint: `One word, up to ${MAX_SLUG_LENGTH} letters, numbers, - or _, like “degens”. Not a coin or a command. Members text it, so it can't change later.`,
               }}
               buttons={[{ intent: "create", label: "Make group", tone: "primary" }]}
             />
