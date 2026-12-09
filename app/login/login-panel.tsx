@@ -12,6 +12,7 @@ import {
 import type { ShownCode } from "@/lib/login-challenges";
 import { formatPhone } from "@/lib/phone";
 import { cancelLogin, checkLogin, startLogin, type CodeResult } from "./actions";
+import account from "../account.module.css";
 import styles from "./login.module.css";
 
 // How often the page asks whether its code has been texted in.
@@ -144,7 +145,7 @@ export function LoginPanel({
     const describedBy = entry.error ? "login-phone-error login-phone-hint" : "login-phone-hint";
     return (
       <>
-        <p className={styles.lede}>
+        <p className={account.lede}>
           Enter your phone number and we&apos;ll show you a code to text us
           from it. We don&apos;t text you anything.
         </p>
@@ -167,11 +168,15 @@ export function LoginPanel({
             A US number as you&apos;d dial it, or + and the country code.
           </p>
           {entry.error && (
-            <p id="login-phone-error" role="alert" className={styles.error}>
+            <p
+              id="login-phone-error"
+              role="alert"
+              className={`${account.error} ${styles.fieldError}`}
+            >
               {entry.error}
             </p>
           )}
-          <button type="submit" className={styles.cta} disabled={submitting}>
+          <button type="submit" className={account.cta} disabled={submitting}>
             {submitting ? "Getting a code…" : "Get a code"}
           </button>
         </form>
@@ -184,7 +189,7 @@ export function LoginPanel({
     <>
       {waiting ? (
         <>
-          <p ref={instructions} tabIndex={-1} className={styles.lede}>
+          <p ref={instructions} tabIndex={-1} className={account.lede}>
             Text this code to TraderTexts from your phone.
           </p>
           <div className={styles.bubbleRow}>
@@ -196,14 +201,14 @@ export function LoginPanel({
           <p className={styles.to}>
             to <strong>{displayNumber}</strong> from <strong>{from}</strong>
           </p>
-          <a className={styles.cta} href={`sms:${number}?&body=${shown.code}`}>
+          <a className={account.cta} href={`sms:${number}?&body=${shown.code}`}>
             Text the code
           </a>
           <p role="status" className={styles.status}>
             <span className={styles.pulse} aria-hidden="true" />
             Waiting for your text…
           </p>
-          <p className={styles.note}>
+          <p className={account.note}>
             The code works once, for 10 minutes, and logs in only this browser.
             Send it from {from}, not from an email address in iMessage. Never
             text a code someone else sent you.
@@ -211,12 +216,12 @@ export function LoginPanel({
         </>
       ) : (
         <>
-          <p role="status" className={styles.lede}>
+          <p role="status" className={account.lede}>
             That code expired or a newer one was requested.
           </p>
           <button
             type="button"
-            className={styles.cta}
+            className={account.cta}
             onClick={() => renew(shown.phone)}
             disabled={renewing}
           >
@@ -226,7 +231,7 @@ export function LoginPanel({
       )}
 
       {error && (
-        <p role="alert" className={styles.error}>
+        <p role="alert" className={account.error}>
           {error}
         </p>
       )}

@@ -1,0 +1,163 @@
+/* /alerts: a new-alert form and the list of waiting alerts, on the shared
+   page in account.module.css. */
+
+.wide {
+  width: min(100%, 520px);
+}
+
+.heading {
+  margin: 0;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid rgba(245, 245, 247, 0.1);
+  border-radius: 20px;
+  background: rgba(245, 245, 247, 0.04);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #c7c7cc;
+  font-size: 14px;
+}
+
+.field select,
+.field input {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid rgba(245, 245, 247, 0.25);
+  border-radius: 12px;
+  background: rgba(6, 18, 31, 0.7);
+  color: #f5f5f7;
+  font: inherit;
+  font-size: 17px;
+}
+
+.field input::placeholder {
+  color: #6e6e73;
+}
+
+.field select:focus-visible,
+.field input:focus-visible,
+.small:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--ios-blue);
+  outline-offset: 2px;
+}
+
+.hint {
+  margin: -4px 0 0;
+  color: #8e8e93;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.ok {
+  margin: 0;
+  color: #30d158;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* The live lines for results. They stay in the page while empty so screen
+   readers announce what goes into them. */
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: -6px 0;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(245, 245, 247, 0.08);
+  border-radius: 16px;
+  background: rgba(245, 245, 247, 0.04);
+}
+
+.label {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.small {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(245, 245, 247, 0.3);
+  border-radius: 10px;
+  background: transparent;
+  color: #f5f5f7;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.small:hover {
+  background: rgba(245, 245, 247, 0.08);
+}
+
+.small:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.danger {
+  border-color: rgba(255, 105, 97, 0.5);
+  color: #ff6961;
+}
+
+.edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.link {
+  color: #f5f5f7;
+  text-decoration: underline;
+}
