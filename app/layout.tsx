@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "trader texts",
-  description: "trader texts",
+  title: "TraderTexts",
+  description: "TraderTexts",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -27,7 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Not financial advice. Prices, alerts and other information come from
           third parties and may be delayed, incomplete or wrong. Trading
           involves risk: you&apos;re responsible for your own decisions, and
-          trader texts isn&apos;t responsible for any losses.
+          TraderTexts isn&apos;t responsible for any losses.
         </footer>
       </body>
     </html>
