@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { ShownCode } from "@/lib/login-challenges";
 import { checkLogin, getLoginCode, type CodeResult } from "./actions";
+import account from "../account.module.css";
 import styles from "./login.module.css";
 
 // How often the page asks whether its code has been texted in.
@@ -100,7 +101,7 @@ export function LoginPanel({
     <>
       {waiting && (
         <>
-          <p className={styles.lede}>
+          <p className={account.lede}>
             Text this code to TraderTexts from your phone. The number you text
             from is the one you&apos;re logged in as.
           </p>
@@ -113,14 +114,14 @@ export function LoginPanel({
           <p className={styles.to}>
             to <strong>{displayNumber}</strong>
           </p>
-          <a className={styles.cta} href={`sms:${number}?&body=${shown.code}`}>
+          <a className={account.cta} href={`sms:${number}?&body=${shown.code}`}>
             Text the code
           </a>
           <p role="status" className={styles.status}>
             <span className={styles.pulse} aria-hidden="true" />
             Waiting for your text…
           </p>
-          <p className={styles.note}>
+          <p className={account.note}>
             The code works once, for 10 minutes, and logs in only this browser.
             Never text a code someone else sent you.
           </p>
@@ -129,12 +130,12 @@ export function LoginPanel({
 
       {expired && (
         <>
-          <p role="status" className={styles.lede}>
+          <p role="status" className={account.lede}>
             That code expired before it was texted in.
           </p>
           <button
             type="button"
-            className={styles.cta}
+            className={account.cta}
             onClick={fetchCode}
             disabled={fetching}
           >
@@ -151,13 +152,13 @@ export function LoginPanel({
 
       {error && (
         <>
-          <p role="alert" className={styles.error}>
+          <p role="alert" className={account.error}>
             {error}
           </p>
           {!shown && (
             <button
               type="button"
-              className={styles.secondary}
+              className={account.secondary}
               onClick={fetchCode}
               disabled={fetching}
             >

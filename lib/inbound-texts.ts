@@ -109,3 +109,23 @@ export async function listInboundTexts(limit = 200): Promise<InboundText[]> {
   if (error) throw new Error(`Loading inbound texts failed: ${error.message}`);
   return data;
 }
+
+/**
+ * The conversation `handle` last texted this app's number from, outside
+ * group chats: where to text them when nothing they just sent is being
+ * answered, like an alert set on the website going off. Null if they've
+ * never texted it.
+ */
+export async function latestConversationId(handle: string): Promise<string | null> {
+  const { data, error } = await getDb()
+    .from("inbound_texts")
+    .select("conversation_id")
+    .eq("from_handle", handle)
+    .eq("to_handle", appPhoneNumber())
+    .eq("is_group", false)
+    .order("sent_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`Loading a conversation failed: ${error.message}`);
+  return (data as { conversation_id: string } | null)?.conversation_id ?? null;
+}
