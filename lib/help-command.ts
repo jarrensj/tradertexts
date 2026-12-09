@@ -1,0 +1,54 @@
+import "server-only";
+
+import { knownCoins } from "./coinmarketcap";
+import type { NewInboundText } from "./inbound-texts";
+import { replyInConversation } from "./msgbubbles";
+
+// Texts that ask what the app can do. The whole text must be one of these:
+// case and surrounding punctuation are ignored ("Help!", "commands?").
+const HELP_WORDS = new Set(["help", "commands", "menu", "info"]);
+
+/** Whether a text asks for the list of commands. */
+export function helpCommand(text: string | null): boolean {
+  const word = (text ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+  return HELP_WORDS.has(word);
+}
+
+/** "btc, eth or paxg": the coins' symbols, lowercase, as people text them. */
+function coinList(): string {
+  const symbols = knownCoins().map((coin) => coin.symbol.toLowerCase());
+  return symbols.length > 1
+    ? `${symbols.slice(0, -1).join(", ")} or ${symbols.at(-1)}`
+    : symbols.join("");
+}
+
+/** The reply listing what people can text. */
+export function helpReply(): string {
+  return [
+    "TraderTexts commands:",
+    `- ${coinList()}: the price`,
+    "- A Robinhood Chain token address: its market cap and price",
+    "- alert btc 50000: a text when BTC gets there",
+    "- alerts: your pending alerts",
+    "Not financial advice.",
+  ].join("\n");
+}
+
+/**
+ * Replies with the list of commands if a newly received text asks for help.
+ * Returns whether it did.
+ */
+export async function answerHelpCommand(text: NewInboundText): Promise<boolean> {
+  if (!helpCommand(text.body)) return false;
+
+  await replyInConversation({
+    conversationId: text.conversationId,
+    text: helpReply(),
+    // One reply per inbound text, even if this runs twice.
+    idempotencyKey: `help-${text.messageId}`,
+  });
+  return true;
+}
