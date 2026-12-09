@@ -27,7 +27,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Not financial advice. Prices, alerts and other information come from
           third parties and may be delayed, incomplete or wrong. Trading
           involves risk: you&apos;re responsible for your own decisions, and
-          TraderTexts isn&apos;t responsible for any losses.
+          TraderTexts isn&apos;t responsible for any losses. Data provided by{" "}
+          {/* CoinMarketCap's API terms require this exact credit and link. */}
+          <a href="https://coinmarketcap.com" className="underline">
+            CoinMarketCap.com
+          </a>
+          .
         </footer>
       </body>
     </html>
