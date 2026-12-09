@@ -21,7 +21,9 @@ const INVALID_RECIPIENT =
 // Friendlier wording for the msgbubbles errors someone can act on.
 const ERROR_MESSAGES: Record<string, string> = {
   invalid_handle: INVALID_RECIPIENT,
-  recipient_opted_out: "That number has opted out of texts (they replied STOP).",
+  // From the opt-out guard, or from msgbubbles on a shared number.
+  recipient_opted_out:
+    "Not sent: they've opted out of TraderTexts texts (they texted STOP). They can text START to opt back in.",
   rate_limited: "Too many texts too quickly. Wait a minute and try again.",
   monthly_quota_exceeded: "The monthly texting allowance is used up.",
   device_offline: "The sending phone is offline right now. Try again shortly.",
