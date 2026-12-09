@@ -1,0 +1,674 @@
+/* The landing page: an iMessage thread on a phone, with ASCII whale sharks
+   and fish swimming behind it, like an aquarium at night. */
+
+.landing {
+  --ios-blue: #0a84ff;
+  --phone-bg: #ffffff;
+  --phone-text: #000000;
+  --muted: #8e8e93;
+  --bubble-them: #e9e9eb;
+  --bar-bg: rgba(246, 246, 246, 0.86);
+  --hairline: rgba(60, 60, 67, 0.18);
+  --page: #06121f;
+  --sea-life: #cfe6ff;
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 24px 24px;
+  color: #f5f5f7;
+  /* Deep water in both color schemes, lit faintly from above, so the
+     phone and the pale swimmers stand out; only the phone's screen follows
+     the system. */
+  background:
+    radial-gradient(ellipse 90% 55% at 50% -8%, rgba(64, 156, 255, 0.28), transparent 70%),
+    linear-gradient(180deg, #0a2038 0%, var(--page) 70%);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+    system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  .landing {
+    --phone-bg: #000000;
+    --phone-text: #ffffff;
+    --muted: #8d8d93;
+    --bubble-them: #26252a;
+    --bar-bg: rgba(22, 22, 24, 0.86);
+    --hairline: rgba(84, 84, 88, 0.6);
+  }
+}
+
+/* The footer sits below the page, so give it the same backdrop. */
+:global(body):has(.landing) {
+  background: #06121f;
+  color: #ededed;
+}
+
+/* ---------- sea life ---------- */
+
+.sea {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  /* Only the swimmers themselves catch clicks. */
+  pointer-events: none;
+  color: var(--sea-life);
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .swimmer pre {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+}
+
+/* A few bubbles rising from where a swimmer was clicked. */
+.bubbles {
+  position: absolute;
+  margin: 0;
+  translate: -50% -50%;
+  font-family: Menlo, Monaco, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  font-size: 14px;
+  line-height: 1.1;
+  opacity: 0;
+  pointer-events: none;
+  animation: rise 1.4s ease-out;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0.7;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-60px);
+  }
+}
+
+.swimmer {
+  position: absolute;
+  left: 0;
+  top: var(--depth);
+  /* "translate", not "transform", so a mirrored swimmer still swims the
+     right way. */
+  animation: swim var(--pace) linear infinite;
+  animation-delay: var(--head);
+}
+
+.facingLeft {
+  scale: -1 1;
+  animation-direction: reverse;
+}
+
+.swimmer pre {
+  margin: 0;
+  font-family: Menlo, Monaco, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  font-size: var(--size);
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: pre;
+}
+
+/* A whale shark: big, faint and slow, drifting up and down as it goes. */
+.shark {
+  position: relative;
+  opacity: 0.22;
+  font-weight: 700;
+  translate: 0 -50%;
+  animation: drift 9s ease-in-out infinite alternate;
+}
+
+.swimA,
+.swimB {
+  animation: wag 1.6s steps(1, end) infinite;
+}
+
+.swimB {
+  position: absolute;
+  inset: 0;
+  animation-delay: -0.8s;
+}
+
+.school {
+  opacity: 0.3;
+  line-height: 1.5 !important;
+  animation: drift 4s ease-in-out infinite alternate;
+}
+
+@keyframes swim {
+  from {
+    translate: -60vw 0;
+  }
+  to {
+    translate: 110vw 0;
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: translateY(-6px);
+  }
+  to {
+    transform: translateY(6px);
+  }
+}
+
+@keyframes wag {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ---------- phone ---------- */
+
+/* An iPhone: a silver frame, a black bezel, then the screen. Below 768px
+   there's no frame and the thread fills the real screen instead. */
+.device {
+  padding: 4px;
+  border-radius: 3rem;
+  background: #d4d4d4;
+  box-shadow:
+    0 40px 100px -30px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(255, 255, 255, 0.1);
+  /* Scale the whole phone with the window's height instead of squashing
+     it, leaving room for the headline and button below. */
+  zoom: 0.45;
+}
+
+@media (min-height: 700px) {
+  .device {
+    zoom: 0.5;
+  }
+}
+
+@media (min-height: 780px) {
+  .device {
+    zoom: 0.55;
+  }
+}
+
+@media (min-height: 860px) {
+  .device {
+    zoom: 0.62;
+  }
+}
+
+@media (min-height: 940px) {
+  .device {
+    zoom: 0.7;
+  }
+}
+
+@media (min-height: 1040px) {
+  .device {
+    zoom: 0.8;
+  }
+}
+
+@media (min-height: 1200px) {
+  .device {
+    zoom: 0.95;
+  }
+}
+
+.bezel {
+  padding: 8px;
+  border-radius: 2.6rem;
+  background: #000;
+}
+
+.phone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 376px;
+  height: 843px;
+  overflow: hidden;
+  border-radius: 2.2rem;
+  background: var(--phone-bg);
+  color: var(--phone-text);
+  /* Keeps the rounded corners clipping cleanly while things animate. */
+  transform: translateZ(0);
+  text-align: left;
+}
+
+.statusBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 54px;
+  padding: 4px 28px 0 36px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.island {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  width: 120px;
+  height: 35px;
+  border-radius: 20px;
+  background: #000;
+  transform: translateX(-50%);
+}
+
+.statusIcons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header {
+  position: relative;
+  display: grid;
+  grid-template-columns: 60px 1fr 60px;
+  align-items: start;
+  padding: 2px 12px 8px;
+  border-bottom: 0.5px solid var(--hairline);
+  background: var(--bar-bg);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+
+/* Centered, with the video button on the right. */
+.contact {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #9fd3ff, #4a9fe8);
+  overflow: hidden;
+}
+
+.avatar svg {
+  width: 46px;
+  margin-left: 2px;
+}
+
+.name {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.name span {
+  color: var(--muted);
+}
+
+.video {
+  justify-self: end;
+  padding-top: 16px;
+  color: var(--ios-blue);
+}
+
+/* ---------- thread ---------- */
+
+.thread {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  overflow: hidden;
+  padding: 12px 16px 10px;
+  font-size: 17px;
+  line-height: 1.3;
+  letter-spacing: -0.4px;
+}
+
+.stamp {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+  letter-spacing: 0;
+}
+
+.stamp strong {
+  font-weight: 600;
+}
+
+.me,
+.them,
+.typing {
+  position: relative;
+  max-width: 75%;
+  padding: 8px 13px;
+  border-radius: 19px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  animation: pop 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+
+.me {
+  align-self: flex-end;
+  background: var(--ios-blue);
+  color: #fff;
+  transform-origin: bottom right;
+}
+
+.them,
+.typing {
+  align-self: flex-start;
+  background: var(--bubble-them);
+  color: var(--phone-text);
+  transform-origin: bottom left;
+}
+
+/* The tail: a square of bubble color with a circle masked out of its top
+   outer corner, leaving a curve that sweeps out to a point. A mask keeps
+   it see-through-safe, unlike drawing over it in the background color. */
+.me::before,
+.them::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.me::before {
+  right: -6px;
+  background: var(--ios-blue);
+  mask: radial-gradient(circle at 100% 0, transparent 15.5px, #000 16px);
+}
+
+.them::before {
+  left: -6px;
+  background: var(--bubble-them);
+  mask: radial-gradient(circle at 0 0, transparent 15.5px, #000 16px);
+}
+
+.receipt {
+  align-self: flex-end;
+  margin: 2px 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* Under a reply whose numbers are stand-ins, not live prices. */
+.sampleNote {
+  align-self: flex-start;
+  margin: 2px 0 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* The "…" bubble, with its two little thought-bubble dots. */
+.typing {
+  display: flex;
+  gap: 4px;
+  padding: 12px 14px;
+  margin-left: 4px;
+}
+
+.typing::before,
+.typing::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  background: var(--bubble-them);
+}
+
+.typing::before {
+  left: -3px;
+  bottom: -2px;
+  width: 12px;
+  height: 12px;
+}
+
+.typing::after {
+  left: -8px;
+  bottom: -7px;
+  width: 6px;
+  height: 6px;
+}
+
+.typing span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: blink 1.2s infinite;
+}
+
+.typing span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes blink {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* ---------- bottom ---------- */
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 30px;
+}
+
+.plus {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--bubble-them);
+  color: var(--muted);
+  font-size: 24px;
+  font-weight: 300;
+  line-height: 1;
+}
+
+.field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 8px 0 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.homeIndicator {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  width: 134px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--phone-text);
+  transform: translateX(-50%);
+}
+
+/* ---------- hero ---------- */
+
+.top {
+  display: flex;
+  align-items: center;
+  height: 72px;
+}
+
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.wordmark svg {
+  width: 34px;
+  color: var(--sea-life);
+}
+
+.hero {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.headline {
+  margin: 10px 0 0;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: clamp(34px, 6.2vh, 64px);
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.headline span {
+  display: block;
+  color: #8e8e93;
+}
+
+.cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(100%, 420px);
+  height: 58px;
+  border-radius: 16px;
+  background: #f5f5f7;
+  color: #0f0f11;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+
+.cta:hover {
+  background: #ffffff;
+}
+
+.cta:active {
+  transform: scale(0.98);
+}
+
+.cta:focus-visible {
+  outline: 2px solid var(--ios-blue);
+  outline-offset: 3px;
+}
+
+.caption {
+  margin: 0;
+  color: #8e8e93;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 15px;
+}
+
+@media (max-width: 600px) {
+  .landing {
+    padding: 0 20px 20px;
+  }
+
+  .top {
+    height: 60px;
+  }
+
+  /* Like a phone landing page: the headline and button line up left and
+     the button spans the width. */
+  .hero {
+    align-items: stretch;
+    gap: 16px;
+    text-align: left;
+  }
+
+  .device {
+    align-self: center;
+  }
+
+  .headline {
+    font-size: clamp(30px, 9vw, 40px);
+  }
+
+  .cta {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Freeze the sea mid-swim, spread across the page. */
+  .swimmer,
+  .shark,
+  .school,
+  .swimA,
+  .swimB {
+    animation-play-state: paused;
+  }
+
+  .me,
+  .them,
+  .typing,
+  .typing span {
+    animation: none;
+  }
+}

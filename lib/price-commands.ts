@@ -24,12 +24,16 @@ export function priceCommand(text: string | null): Coin | null {
 /** The reply to a price command: the coin's USD price, or why it's missing. */
 export async function priceReply(coin: Coin): Promise<string> {
   try {
-    const price = await getUsdPrice(coin);
-    return `${coin.name} (${coin.symbol}): ${USD.format(price)}`;
+    return priceText(coin, await getUsdPrice(coin));
   } catch (error) {
     console.error(`Fetching the ${coin.symbol} price failed`, error);
     return `Couldn't get the ${coin.name} price right now. Try again in a minute.`;
   }
+}
+
+/** A price reply's text: "Bitcoin (BTC): $91,234.50". */
+export function priceText(coin: Coin, price: number): string {
+  return `${coin.name} (${coin.symbol}): ${USD.format(price)}`;
 }
 
 /**
