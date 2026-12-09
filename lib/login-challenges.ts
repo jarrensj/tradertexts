@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
+import { isOptedOut } from "./opt-outs";
 import { getDb } from "./supabase";
 
 // Logging in on the web by text. Someone types their phone number on /login
@@ -294,6 +295,10 @@ export function loginCodeCommand(text: string | null): string | null {
 export const LOGGED_IN_REPLY =
   "You're logged in to TraderTexts in the browser that showed this code. Only text codes from your own screen: if someone else gave you this one, they're now logged in as you.";
 
+/** Added to the login reply for someone who texted STOP. */
+export const TEXTS_OFF_NOTE =
+  "You texted STOP, so you won't get any other texts from TraderTexts, alerts included, until you text START.";
+
 /**
  * The reply to a code that matches no waiting login for its sender. It's
  * the same whatever the reason, so a text doesn't reveal whether a code is
@@ -315,9 +320,19 @@ export async function answerLoginCodeCommand(text: NewInboundText): Promise<bool
   if (!code) return false;
 
   const verified = await verifyLoginCode(code, text.from);
+  // A login is confirmed even to someone who texted STOP: they just asked
+  // for it, and the reply reminds them their texts are off. A refused code
+  // isn't, so the opt-out guard stops that reply.
+  const textsOff = verified && (await isOptedOut(text.from));
   await replyInConversation({
+    to: text.from,
+    ...(verified && { sendWhileOptedOut: "login reply" as const }),
     conversationId: text.conversationId,
-    text: verified ? LOGGED_IN_REPLY : invalidCodeReply(),
+    text: !verified
+      ? invalidCodeReply()
+      : textsOff
+        ? `${LOGGED_IN_REPLY} ${TEXTS_OFF_NOTE}`
+        : LOGGED_IN_REPLY,
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `login-${text.messageId}`,
   });
