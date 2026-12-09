@@ -1,12 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { GATE_COOKIE, hasAccess } from "./lib/gate";
 
-// Only the private pages sit behind the site password: sending texts, and
-// the inbox, which shows people's numbers and texts (including codes they
-// text to other apps on the same msgbubbles number). The rest of the site is
-// public, and the webhook and cron routes authenticate themselves. Server
-// Functions and the inbox check access again on their own, since a matcher
-// change could silently drop them from this proxy.
+// Only the inbox sits behind the site password: it shows people's numbers
+// and texts (including codes they text to other apps on the same msgbubbles
+// number). The rest of the site is public, and the webhook and cron routes
+// authenticate themselves. The inbox checks access again on its own, since a
+// matcher change could silently drop it from this proxy.
 export function proxy(request: NextRequest) {
   if (hasAccess(request.cookies.get(GATE_COOKIE)?.value)) {
     return NextResponse.next();
@@ -19,7 +18,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // `:path*` also covers the pages themselves (/send, /inbox) and their
-  // Server Action POSTs.
-  matcher: ["/send/:path*", "/inbox/:path*"],
+  // `:path*` also covers the page itself (/inbox).
+  matcher: ["/inbox/:path*"],
 };
