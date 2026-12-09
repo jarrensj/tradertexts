@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
 import { isOptedOut } from "./opt-outs";
+import { keyedHash } from "./session";
 import { getDb } from "./supabase";
 
 // Logging in on the web by text. Someone types their phone number on /login
@@ -12,24 +13,36 @@ import { getDb } from "./supabase";
 // The app never texts first: typing a number sends nothing. Only a text from
 // the typed number can use the code. The browser holds a random token in an
 // httpOnly cookie, and the table keeps only the token's hash, so the code
-// alone, or a copy of the table, can't claim a login. A number has one live
-// code at a time, and a new one at most every 30 seconds.
+// alone, or a copy of the table, can't claim a login. A browser has one live
+// code at a time, and a new one at most every 30 seconds. A number can have
+// a few, one per browser asking, so typing someone's number can't cancel the
+// code on their screen. Each client IP gets a limited number of codes.
 
 /** How long a shown code can be texted in. */
 const CODE_TTL_MS = 10 * 60 * 1000;
 /** How long after a code is texted in its browser can still pick it up. */
 const CLAIM_WINDOW_MS = 10 * 60 * 1000;
 /**
- * Codes waiting to be texted in, across everyone, past which /login stops
- * handing out new ones, so a flood of requests can't fill the table. Dropped
- * codes count until they'd have expired, so dropping codes can't get around
- * it.
+ * Codes that can still be texted in, across everyone, past which /login
+ * stops handing out new ones: the last resort if a flood gets past the
+ * limits per IP. Dropped and expired codes don't count, so they can't keep
+ * anyone out.
  */
 const MAX_OPEN_CHALLENGES = 500;
 /**
- * How soon after a code was asked for a number, by any browser, the next one
- * can be. Each new code drops the number's last one, so this is also how
- * often typing someone's number can cancel the code on their screen.
+ * Live codes a number can have at once, one per browser asking for it. A
+ * new code past this drops the oldest code of the IP holding the most of
+ * them, so pushing out a code asked from another IP takes this many IPs
+ * (see open_login_challenge in 0026_login_challenges_per_browser.sql).
+ */
+const MAX_LIVE_CODES_PER_PHONE = 5;
+/** New codes one client (see clientKey) can ask for per window. */
+const IP_REQUEST_LIMIT = 10;
+const IP_REQUEST_WINDOW_MS = 10 * 60 * 1000;
+/**
+ * How soon after a browser was shown a new code it can be shown another. A
+ * new code only replaces its own browser's last one, so other people asking
+ * for the same number never make anyone wait.
  */
 const REQUEST_COOLDOWN_MS = 30 * 1000;
 /** Tries at a code no open challenge already has. */
@@ -111,36 +124,43 @@ export async function currentCode(
 
 /**
  * A code for a browser, and the token for its cookie; busy, when too many
- * codes are waiting across everyone; or the seconds to wait, when a code was
- * asked for this number moments ago.
+ * codes are waiting across everyone; the seconds to wait, when this browser
+ * was shown a new code moments ago; or the minutes to wait, when its IP has
+ * asked for too many lately.
  */
 export type OpenedChallenge =
   | { token: string; shown: ShownCode }
   | { busy: true }
-  | { waitSeconds: number };
+  | { waitSeconds: number }
+  | { ipWaitMinutes: number };
+
+/** Why open_login_challenge opened nothing, and when to try again. */
+type Refusal = { refused: "ip" | "browser"; retry_at: string };
 
 /**
  * The code for this browser to show for `phone` (E.164): its current one
  * for that number while it's still usable, so reloading /login keeps the
- * same code and a browser holds one at a time; otherwise a new code with a
- * new token for its cookie. A browser switching numbers gives up the code it
- * had. A new code drops the number's last one if that wasn't texted in yet,
- * so a number has one live code; one already texted in stays for its
- * browser to pick up. Returns busy instead of going over the cap, and the
- * wait instead of a new code within 30 seconds of the number's last one.
- * Clears out old challenges first.
+ * same code; otherwise a new code with a new token for its cookie. `token`
+ * (the browser's cookie) names the browser by its last code. A new code
+ * drops that one if it wasn't texted in yet, whatever its number, so a
+ * browser has one live code; one already texted in stays for the browser
+ * to pick up. Other browsers' codes for the number stay too, up to five
+ * live ones. Returns busy instead of going over the cap across everyone,
+ * and the wait instead of a new code within 30 seconds of this browser's
+ * last one, or past 10 new codes in 10 minutes from `client` (see
+ * clientKey; null when unknown). Clears out old challenges first.
  */
 export async function openChallenge(
   token: string | undefined,
   phone: string,
+  client: string | null,
   now = Date.now(),
 ): Promise<OpenedChallenge> {
   const db = getDb();
   if (token) {
     const row = await findChallenge(token);
-    if (row && stateOf(row, now) !== "expired") {
-      if (row.phone === phone) return { token, shown: shownFrom(row) };
-      await forgetChallenge(token, now);
+    if (row && row.phone === phone && stateOf(row, now) !== "expired") {
+      return { token, shown: shownFrom(row) };
     }
   }
 
@@ -157,34 +177,47 @@ export async function openChallenge(
     .from("login_challenges")
     .select("id", { count: "exact", head: true })
     .is("verified_at", null)
+    .is("dropped_at", null)
     .gt("expires_at", new Date(now).toISOString());
   if (countError) {
     throw new Error(`Counting login challenges failed: ${countError.message}`);
   }
   if ((count ?? 0) >= MAX_OPEN_CHALLENGES) return { busy: true };
 
-  // The cooldown, dropping the number's last code and saving the new one
-  // are one database call that takes turns per number, so requests at the
-  // same moment can't leave two live codes (see open_login_challenge in
-  // 0008_login_challenges.sql).
+  // The limits per IP and per browser, dropping the browser's last code and
+  // the number's oldest past its ceiling, and saving the new one are one
+  // database call that takes turns per IP, browser and number, so requests
+  // at the same moment can't get past a limit (see open_login_challenge in
+  // 0026_login_challenges_per_browser.sql). Only a keyed hash of the IP is
+  // stored.
   const expiresAt = new Date(now + CODE_TTL_MS).toISOString();
+  const previousTokenHash = token ? hashToken(token) : null;
+  const ipHash = client ? keyedHash("login-ip", client) : null;
   for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
     const newToken = randomBytes(32).toString("base64url");
     const code = newCode();
-    const { data: lastAskedAt, error } = await db.rpc("open_login_challenge", {
+    const { data, error } = await db.rpc("open_login_challenge", {
       p_token_hash: hashToken(newToken),
+      p_previous_token_hash: previousTokenHash,
+      p_ip_hash: ipHash,
       p_phone: phone,
       p_code: code,
       p_now: new Date(now).toISOString(),
       p_expires_at: expiresAt,
       p_cooldown_ms: REQUEST_COOLDOWN_MS,
+      p_ip_limit: IP_REQUEST_LIMIT,
+      p_ip_window_ms: IP_REQUEST_WINDOW_MS,
+      p_phone_limit: MAX_LIVE_CODES_PER_PHONE,
     });
     if (!error) {
-      if (lastAskedAt === null) {
+      const refusal = data as Refusal | null;
+      if (refusal === null) {
         return { token: newToken, shown: { code, expiresAt, phone } };
       }
-      const nextAt = Date.parse(lastAskedAt as string) + REQUEST_COOLDOWN_MS;
-      return { waitSeconds: secondsUntil(nextAt, now) };
+      const retryAt = Date.parse(refusal.retry_at);
+      return refusal.refused === "ip"
+        ? { ipWaitMinutes: minutesUntil(retryAt, now) }
+        : { waitSeconds: secondsUntil(retryAt, now) };
     }
     // 23505: an unused challenge already has this code. Pick another.
     if (error.code !== "23505") {
@@ -200,12 +233,18 @@ function secondsUntil(at: number, now: number): number {
   return Math.min(Math.max(seconds, 1), REQUEST_COOLDOWN_MS / 1000);
 }
 
+/** Whole minutes from `now` until `at`: at least 1, at most the IP window. */
+function minutesUntil(at: number, now: number): number {
+  const minutes = Math.ceil((at - now) / 60_000);
+  return Math.min(Math.max(minutes, 1), IP_REQUEST_WINDOW_MS / 60_000);
+}
+
 /**
  * Drops this browser's code if it hasn't been texted in yet, for when its
  * person wants to use a different number. Only the token's holder can do
- * this. The row is marked dropped rather than deleted, so the number's
- * cooldown still counts it: dropping a code and asking again can't get a
- * number a new code any sooner.
+ * this. The row is marked dropped rather than deleted, so it still counts
+ * toward its IP's limit: dropping codes and asking again can't get an IP
+ * any more of them.
  */
 export async function forgetChallenge(
   token: string | undefined,
