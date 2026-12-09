@@ -4,13 +4,15 @@ import {
   verifyWebhookSignature,
   WEBHOOK_SIGNATURE_HEADER,
 } from "@/lib/msgbubbles";
+import { saveOptOutEvent } from "@/lib/opt-outs";
 import { answerTextCommand } from "@/lib/text-commands";
 
 /**
  * msgbubbles' webhook. Saves texts people send to the app's number and
- * answers commands ("btc", "alert btc 50000", "alerts", a token address);
- * other events are acknowledged and ignored. Any 2xx acknowledges a
- * delivery; anything else makes msgbubbles retry it (up to 8 times over
+ * answers commands ("btc", "alert btc 50000", "alerts", a token address,
+ * "stop"), and records opt-outs and opt-ins msgbubbles reports from shared
+ * numbers; other events are acknowledged and ignored. Any 2xx acknowledges
+ * a delivery; anything else makes msgbubbles retry it (up to 8 times over
  * about a day).
  */
 export async function POST(request: Request) {
@@ -31,6 +33,7 @@ export async function POST(request: Request) {
 
   let text;
   try {
+    if (await saveOptOutEvent(payload)) return new Response(null, { status: 204 });
     text = await saveInboundText(payload);
   } catch (error) {
     console.error("Handling a msgbubbles event failed", error);
