@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { currentCode, LOGIN_COOKIE, type ShownCode } from "@/lib/login-challenges";
 import { formatPhone } from "@/lib/phone";
-import { describeHandle, getSessionHandle, isSessionConfigured } from "@/lib/session";
+import {
+  describeHandle,
+  getVerifiedSessionHandle,
+  isSessionConfigured,
+} from "@/lib/session";
 import { logOut } from "./actions";
 import styles from "./login.module.css";
 import { LoginPanel } from "./login-panel";
@@ -48,7 +52,25 @@ async function LoginState({
   const { from } = await searchParams;
   const to = returnPath(from);
 
-  const handle = await getSessionHandle();
+  let handle;
+  try {
+    handle = await getVerifiedSessionHandle();
+  } catch (error) {
+    // Reading the cookie throws on purpose while prerendering: let Next.js
+    // have that.
+    unstable_rethrow(error);
+    console.error("Checking the session failed", error);
+    return (
+      <>
+        <h1 className={styles.title}>Log in</h1>
+        <p role="alert" className={styles.error}>
+          Couldn&apos;t check whether you&apos;re logged in. Reload the page to try again.
+        </p>
+      </>
+    );
+  }
+  // A session logged out everywhere counts as logged out, so its browser
+  // can log in again here.
   if (handle) {
     // Already logged in: carry on to where they were headed.
     if (to !== DEFAULT_RETURN_PATH) redirect(to);
