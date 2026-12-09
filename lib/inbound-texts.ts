@@ -17,6 +17,10 @@ export type InboundText = {
 
 /** A text this webhook delivery saved for the first time. */
 export type NewInboundText = {
+  /** Its row in inbound_texts. */
+  id: number;
+  /** When this app saved it (its row's received_at), an ISO time. */
+  receivedAt: string;
   messageId: string;
   conversationId: string;
   /** The sender: an E.164 phone number or an iMessage email. */
@@ -86,16 +90,43 @@ export async function saveInboundText(
       { onConflict: "message_id", ignoreDuplicates: true },
     )
     // A skipped duplicate returns no row.
-    .select("id");
+    .select("id, received_at");
   if (error) throw new Error(`Saving an inbound text failed: ${error.message}`);
   if (data.length === 0) return null;
+  const row = data[0] as { id: number; received_at: string };
   return {
+    id: row.id,
+    receivedAt: row.received_at,
     messageId: payload.message_id,
     conversationId: payload.conversation_id,
     from: payload.from,
     body: payload.text ?? null,
     isGroup: payload.is_group ?? false,
   };
+}
+
+/**
+ * How many one-to-one texts `text`'s sender sent in the `windowMs` before it
+ * was saved, itself included, going by when this app saved them
+ * (received_at, set by the database, not by the sender or msgbubbles). Group
+ * chats don't count. Texts saved after it don't either, so the count is its
+ * place in that window even when several texts are answered at once.
+ */
+export async function countRecentTexts(
+  text: NewInboundText,
+  windowMs: number,
+): Promise<number> {
+  const since = new Date(Date.parse(text.receivedAt) - windowMs).toISOString();
+  const { count, error } = await getDb()
+    .from("inbound_texts")
+    .select("id", { count: "exact", head: true })
+    .eq("from_handle", text.from)
+    .gt("received_at", since)
+    .lte("id", text.id)
+    .is("is_group", false);
+  if (error) throw new Error(`Counting a sender's texts failed: ${error.message}`);
+  if (count === null) throw new Error("Counting a sender's texts returned no count");
+  return count;
 }
 
 /** The most recent texts to this app's number, newest first. */
