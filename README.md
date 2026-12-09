@@ -13,7 +13,7 @@ Not financial advice.
 ## What you can text
 
 Commands are a whole text on their own. Case, extra spaces and end
-punctuation don't matter. Group chats are ignored.
+punctuation don't matter.
 
 | Text | Reply |
 | --- | --- |
@@ -29,7 +29,7 @@ punctuation don't matter. Group chats are ignored.
 | `watchlists` | Your watchlists |
 | `rename watchlist tech to stocks` | Renames it |
 | `delete watchlist tech` | Deletes it |
-| `stop` | No more texts from TraderTexts |
+| `stop` or `unsubscribe` | No more texts from TraderTexts |
 | `start` | Texts again after a `stop` |
 
 ### Prices
