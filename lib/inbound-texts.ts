@@ -3,18 +3,6 @@ import "server-only";
 import { appPhoneNumber } from "./msgbubbles";
 import { getDb } from "./supabase";
 
-/** A text someone sent to the app's number, as the inbox shows it. */
-export type InboundText = {
-  id: number;
-  message_id: string;
-  from_handle: string;
-  body: string | null;
-  channel: string | null;
-  has_attachments: boolean;
-  is_group: boolean;
-  sent_at: string;
-};
-
 /** A text this webhook delivery saved for the first time. */
 export type NewInboundText = {
   messageId: string;
@@ -55,6 +43,8 @@ function isReceivedEvent(payload: unknown): payload is ReceivedEvent {
   );
 }
 
+// TODO: Add Terms of Service and Privacy Policy pages before anyone outside
+// the team texts this number: the app stores senders' numbers and texts.
 /**
  * Saves a verified webhook event if it's a text to this app's number.
  * Returns the text when this delivery saved it for the first time, and null
@@ -96,16 +86,4 @@ export async function saveInboundText(
     body: payload.text ?? null,
     isGroup: payload.is_group ?? false,
   };
-}
-
-/** The most recent texts to this app's number, newest first. */
-export async function listInboundTexts(limit = 200): Promise<InboundText[]> {
-  const { data, error } = await getDb()
-    .from("inbound_texts")
-    .select("id, message_id, from_handle, body, channel, has_attachments, is_group, sent_at")
-    .eq("to_handle", appPhoneNumber())
-    .order("sent_at", { ascending: false })
-    .limit(limit);
-  if (error) throw new Error(`Loading inbound texts failed: ${error.message}`);
-  return data;
 }

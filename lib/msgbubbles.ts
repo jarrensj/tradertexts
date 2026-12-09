@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { isOptedOut } from "./opt-outs";
 
 // msgbubbles sends iMessage, SMS and WhatsApp from one number through one REST
 // API. Docs: https://docs.msgbubbles.com
@@ -24,6 +25,46 @@ export class MsgbubblesError extends Error {
   }
 }
 
+// The code msgbubbles refuses a send to someone who opted out with (on shared
+// numbers), which the opt-out guard reuses.
+const RECIPIENT_OPTED_OUT = "recipient_opted_out";
+
+/**
+ * A text the opt-out guard refused because its recipient opted out. It
+ * carries msgbubbles' own code for that, so callers handle it the same way
+ * whether this app or msgbubbles (on a shared number) refused the send.
+ */
+export class OptedOutError extends MsgbubblesError {
+  constructor() {
+    super(409, RECIPIENT_OPTED_OUT, "The recipient opted out of texts, so nothing was sent.");
+    this.name = "OptedOutError";
+  }
+}
+
+/** Whether a send failed because its recipient opted out. */
+export function isOptedOutError(error: unknown): boolean {
+  return error instanceof MsgbubblesError && error.code === RECIPIENT_OPTED_OUT;
+}
+
+/**
+ * The only texts that may go to someone who opted out: replies to HELP,
+ * which carriers expect answered regardless, the one confirmation of their
+ * STOP, and the reply to a login code they texted in.
+ */
+export type OptedOutException = "help reply" | "opt-out confirmation" | "login reply";
+
+/**
+ * The opt-out guard: throws an OptedOutError if `to` opted out (texted
+ * STOP, or turned texts off at /settings), unless the text is one of the
+ * exceptions. Every send function here calls it before anything goes to
+ * msgbubbles, so any new way of texting people must use them rather than
+ * the API directly.
+ */
+async function guardOptOut(to: string, exception?: OptedOutException): Promise<void> {
+  if (exception) return;
+  if (await isOptedOut(to)) throw new OptedOutError();
+}
+
 /** The parts of a msgbubbles message object this app reads. */
 export type SentMessage = {
   id: string;
@@ -41,7 +82,7 @@ function requireEnv(name: string): string {
  * format msgbubbles can parse; US is assumed without a country code) or an
  * iMessage email. msgbubbles picks iMessage or SMS per recipient and queues
  * the text; a repeated idempotency key returns the first send instead of
- * texting twice.
+ * texting twice. Throws an OptedOutError if `to` opted out.
  */
 export async function sendText({
   to,
@@ -52,22 +93,31 @@ export async function sendText({
   text: string;
   idempotencyKey: string;
 }): Promise<SentMessage> {
+  await guardOptOut(to);
   return postMessage({ to, from_handle: appPhoneNumber(), text }, idempotencyKey);
 }
 
 /**
  * Replies in an existing conversation, on the same channel (iMessage, SMS or
- * WhatsApp) and from the same number the conversation already uses.
+ * WhatsApp) and from the same number the conversation already uses. `to` is
+ * the person the conversation is with, for the opt-out guard: this throws an
+ * OptedOutError if they opted out, unless `sendWhileOptedOut` says the reply
+ * is one of the texts they may still get.
  */
 export async function replyInConversation({
   conversationId,
+  to,
   text,
   idempotencyKey,
+  sendWhileOptedOut,
 }: {
   conversationId: string;
+  to: string;
   text: string;
   idempotencyKey: string;
+  sendWhileOptedOut?: OptedOutException;
 }): Promise<SentMessage> {
+  await guardOptOut(to, sendWhileOptedOut);
   return postMessage({ conversation_id: conversationId, text }, idempotencyKey);
 }
 
@@ -80,17 +130,22 @@ const TYPING_TIMEOUT_MS = 3_000;
  * Replies in a conversation with text that takes a moment to work out (a
  * price lookup, say), showing the typing bubble while `compose` runs. The
  * bubble is best-effort: if msgbubbles refuses it (SMS threads can't show
- * one), fails, or is slow, the reply goes out anyway.
+ * one), fails, or is slow, the reply goes out anyway. `to` is the person the
+ * conversation is with: if they opted out, this throws an OptedOutError
+ * before showing the bubble.
  */
 export async function replyWhileTyping({
   conversationId,
+  to,
   compose,
   idempotencyKey,
 }: {
   conversationId: string;
+  to: string;
   compose: () => Promise<string>;
   idempotencyKey: string;
 }): Promise<SentMessage> {
+  await guardOptOut(to);
   const typing = showTyping(
     conversationId,
     AbortSignal.timeout(TYPING_TIMEOUT_MS),
@@ -101,14 +156,16 @@ export async function replyWhileTyping({
   const text = await compose();
   // Wait for the typing request so the bubble can't appear after the reply.
   await typing;
-  return replyInConversation({ conversationId, text, idempotencyKey });
+  // This checks the guard again, in case they texted STOP meanwhile.
+  return replyInConversation({ conversationId, to, text, idempotencyKey });
 }
 
 /**
  * Shows the typing bubble in a conversation. It expires on the recipient's
- * device by itself, so there's no need to turn it off.
+ * device by itself, so there's no need to turn it off. Only replyWhileTyping
+ * shows it, after the opt-out guard.
  */
-export async function showTyping(
+async function showTyping(
   conversationId: string,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -119,6 +176,7 @@ export async function showTyping(
   );
 }
 
+// Only the send functions above call this, after the opt-out guard.
 async function postMessage(
   message: Record<string, string>,
   idempotencyKey: string,

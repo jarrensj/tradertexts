@@ -37,22 +37,26 @@ export function helpReply(): string {
     "- A watchlist's name: its prices",
     "- watchlists: your watchlists",
     "- delete watchlist crypto: delete it",
+    "- rename watchlist crypto to coins: rename it",
+    "- stop: no more texts (start to undo)",
     "Not financial advice.",
   ].join("\n");
 }
 
 /**
- * Replies with the list of commands if a newly received text asks for help.
- * Returns whether it did.
+ * Replies with the list of commands if a newly received text asks for help,
+ * even if the sender opted out. Returns whether it did.
  */
 export async function answerHelpCommand(text: NewInboundText): Promise<boolean> {
   if (!helpCommand(text.body)) return false;
 
   await replyInConversation({
     conversationId: text.conversationId,
+    to: text.from,
     text: helpReply(),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `help-${text.messageId}`,
+    sendWhileOptedOut: "help reply",
   });
   return true;
 }
