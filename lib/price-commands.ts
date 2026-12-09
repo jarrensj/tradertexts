@@ -2,7 +2,7 @@ import "server-only";
 
 import { BITCOIN, ETHEREUM, getUsdPrice, type Coin } from "./coinmarketcap";
 import type { NewInboundText } from "./inbound-texts";
-import { replyInConversation } from "./msgbubbles";
+import { replyWhileTyping } from "./msgbubbles";
 
 // Texts that ask for a price. The whole text must be the command: case,
 // a leading "$", and surrounding punctuation are ignored ("BTC", "$btc",
@@ -40,17 +40,18 @@ export async function priceReply(coin: Coin): Promise<string> {
 }
 
 /**
- * Replies with the price if a newly received text is a price command.
- * Group chats are left alone.
+ * Replies with the price if a newly received text is a price command,
+ * showing the typing bubble while it looks the price up. Group chats are
+ * left alone.
  */
 export async function answerPriceCommand(text: NewInboundText): Promise<void> {
   if (text.isGroup) return;
   const coin = priceCommand(text.body);
   if (!coin) return;
 
-  await replyInConversation({
+  await replyWhileTyping({
     conversationId: text.conversationId,
-    text: await priceReply(coin),
+    compose: () => priceReply(coin),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `price-${text.messageId}`,
   });
