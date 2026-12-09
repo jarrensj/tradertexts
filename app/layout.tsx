@@ -14,7 +14,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "TraderTexts",
-  description: "TraderTexts",
+  description:
+    "Crypto prices, market caps and price alerts by text. Text a coin, a stock ticker or a Robinhood Chain token address and get the latest price back.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
