@@ -8,6 +8,7 @@ import { answerOptOutCommand } from "./opt-out-commands";
 import { isOptedOut } from "./opt-outs";
 import { answerAlertCommand, answerListAlertsCommand } from "./price-alerts";
 import { answerPriceCommand } from "./price-commands";
+import { answerOverTextLimit } from "./text-limit";
 import { answerTokenCommand } from "./token-commands";
 import { answerShowWatchlistCommand, answerWatchlistCommand } from "./watchlists";
 
@@ -32,11 +33,19 @@ import { answerShowWatchlistCommand, answerWatchlistCommand } from "./watchlists
  * left alone, STOP included: the app never texts them, and a STOP there is
  * likelier meant for the people in it. Opting out takes a STOP texted to the
  * app directly.
+ *
+ * Someone who sent more than 60 texts in the last hour gets one text saying
+ * so, then only STOP and START acted on until they're back under (see
+ * text-limit.ts), so they can't log in by text meanwhile either. Their
+ * texts are still saved.
  */
 export async function answerTextCommand(text: NewInboundText): Promise<void> {
   if (text.isGroup) return;
   try {
     if (await answerOptOutCommand(text)) return;
+    // After STOP and START, which carriers require to always work, and
+    // before everything else, HELP and login codes included.
+    if (await answerOverTextLimit(text)) return;
     // Before the opt-out check, so someone who texted STOP can still log in
     // on the website (to turn texts back on, say).
     if (await answerLoginCodeCommand(text)) return;
