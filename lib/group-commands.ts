@@ -143,6 +143,7 @@ export async function answerGroupCommand(text: NewInboundText): Promise<boolean>
   const reply = (body: string, kind: string) =>
     replyInConversation({
       conversationId: text.conversationId,
+      to: text.from,
       text: body,
       // One reply per inbound text, even if this runs twice.
       idempotencyKey: `group-${kind}-${text.messageId}`,

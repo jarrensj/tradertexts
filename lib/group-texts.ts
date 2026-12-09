@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { appPhoneNumber, replyInConversation } from "./msgbubbles";
+import { appPhoneNumber, isOptedOutError, replyInConversation } from "./msgbubbles";
 import { getDb } from "./supabase";
 
 // Texts sent on a group's behalf go to each person on their own, from the
@@ -32,9 +32,10 @@ async function directConversationId(handle: string): Promise<string | null> {
 /**
  * Texts one person about a group, in their own conversation with the app.
  * Returns false, sending nothing, when they've never texted the app
- * one-to-one: the app doesn't start conversations. Throws if the send
- * fails. A repeated idempotency key returns the first send instead of
- * texting twice.
+ * one-to-one (the app doesn't start conversations) or they texted STOP.
+ * Callers treat both the same, so a group never learns who opted out.
+ * Throws if the send fails otherwise. A repeated idempotency key returns
+ * the first send instead of texting twice.
  */
 export async function textPerson({
   handle,
@@ -47,7 +48,12 @@ export async function textPerson({
 }): Promise<boolean> {
   const conversationId = await directConversationId(handle);
   if (!conversationId) return false;
-  await replyInConversation({ conversationId, text, idempotencyKey });
+  try {
+    await replyInConversation({ conversationId, to: handle, text, idempotencyKey });
+  } catch (error) {
+    if (isOptedOutError(error)) return false;
+    throw error;
+  }
   return true;
 }
 

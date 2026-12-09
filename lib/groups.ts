@@ -719,7 +719,8 @@ export type GroupTexts = {
   sent: number;
   /** Sends that failed; a retry with the same keys texts only these. */
   failed: number;
-  /** Members with no one-to-one conversation with the app, so not texted. */
+  /** Members with no one-to-one conversation with the app, or who texted
+   * STOP, so not texted. */
   unreachable: number;
 };
 

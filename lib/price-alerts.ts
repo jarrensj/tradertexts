@@ -9,12 +9,12 @@ import {
 } from "./coinmarketcap";
 import { textGroup } from "./groups";
 import type { NewInboundText } from "./inbound-texts";
-import { replyInConversation } from "./msgbubbles";
+import { isOptedOutError, replyInConversation } from "./msgbubbles";
+import { optedOutHandles, optOutHandle } from "./opt-outs";
 import { USD } from "./price-commands";
 import { getDb } from "./supabase";
 
-// TODO: Let people cancel ("cancel alerts") their pending alerts, and clear
-// them when someone texts STOP.
+// TODO: Let people cancel ("cancel alerts") their pending alerts.
 
 /** Pending alerts one person can have at once, of both kinds together. */
 export const MAX_PENDING_PER_HANDLE = 10;
@@ -125,6 +125,7 @@ export async function answerAlertCommand(text: NewInboundText): Promise<boolean>
   const reply = (body: string) =>
     replyInConversation({
       conversationId: text.conversationId,
+      to: text.from,
       text: body,
       // One reply per inbound text, even if this runs twice.
       idempotencyKey: `alert-set-${text.messageId}`,
@@ -282,6 +283,7 @@ export async function answerListAlertsCommand(text: NewInboundText): Promise<boo
 
   await replyInConversation({
     conversationId: text.conversationId,
+    to: text.from,
     text: listAlertsReply(alerts),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `alert-list-${text.messageId}`,
@@ -331,8 +333,11 @@ function firedText(
   return `${now}, ${alert.direction} ${whose} ${formatTarget(target)} target.`;
 }
 
-/** What one check did. */
-export type AlertCheck = { pending: number; fired: number; failed: number };
+/**
+ * What one check did. `optedOut` counts alerts that went off but weren't
+ * sent because their person opted out.
+ */
+export type AlertCheck = { pending: number; fired: number; failed: number; optedOut: number };
 
 /**
  * Checks every pending alert, of both kinds, against current prices (one
@@ -340,6 +345,8 @@ export type AlertCheck = { pending: number; fired: number; failed: number };
  * people whose alert went off. Each alert fires once: it's claimed by
  * stamping triggered_at before texting, so overlapping checks can't both
  * send it, and released again if the text fails so the next check retries.
+ * An alert whose person opted out (texted STOP) isn't sent and stays
+ * pending, so it can still go off after they text START.
  */
 export async function checkPriceAlerts(): Promise<AlertCheck> {
   const db = getDb();
@@ -350,7 +357,7 @@ export async function checkPriceAlerts(): Promise<AlertCheck> {
     .limit(1000);
   if (error) throw new Error(`Loading price alerts failed: ${error.message}`);
   const alerts = data as PendingAlert[];
-  const result: AlertCheck = { pending: alerts.length, fired: 0, failed: 0 };
+  const result: AlertCheck = { pending: alerts.length, fired: 0, failed: 0, optedOut: 0 };
   if (alerts.length === 0) return result;
 
   const coins = [...new Set(alerts.map((alert) => alert.coin_id))]
@@ -358,12 +365,26 @@ export async function checkPriceAlerts(): Promise<AlertCheck> {
     .filter((coin): coin is Coin => coin !== null);
   const prices = await getUsdPrices(coins);
 
-  for (const alert of alerts) {
+  const due = alerts.flatMap((alert) => {
     const coin = coinById(alert.coin_id);
     const price = prices.get(alert.coin_id);
-    if (!coin || price === undefined) continue;
+    if (!coin || price === undefined) return [];
     const message = firedText(alert, coin, price);
-    if (!message) continue;
+    return message ? [{ alert, coin, price, message }] : [];
+  });
+  if (due.length === 0) return result;
+  // Only looked up when something went off, so most checks skip it. Only
+  // personal alerts wait for their setter to text START: a group alert goes
+  // to the group's members, and textGroup skips any of them who opted out.
+  const optedOut = await optedOutHandles(
+    due.filter(({ alert }) => alert.group_id === null).map(({ alert }) => alert.handle),
+  );
+
+  for (const { alert, coin, price, message } of due) {
+    if (alert.group_id === null && optedOut.has(optOutHandle(alert.handle))) {
+      result.optedOut++;
+      continue;
+    }
 
     const { data: claimed, error: claimError } = await db
       .from("price_alerts")
@@ -379,6 +400,7 @@ export async function checkPriceAlerts(): Promise<AlertCheck> {
       if (alert.group_id === null) {
         await replyInConversation({
           conversationId: alert.conversation_id,
+          to: alert.handle,
           text: message,
           idempotencyKey: `alert-fired-${alert.id}`,
         });
@@ -387,8 +409,14 @@ export async function checkPriceAlerts(): Promise<AlertCheck> {
         result.fired++;
       }
     } catch (sendError) {
-      console.error(`Texting price alert ${alert.id} failed`, sendError);
-      result.failed++;
+      // They opted out since the lookup above (or msgbubbles refused it on a
+      // shared number). Released like a failure, so it stays pending.
+      if (isOptedOutError(sendError)) {
+        result.optedOut++;
+      } else {
+        console.error(`Texting price alert ${alert.id} failed`, sendError);
+        result.failed++;
+      }
       await db
         .from("price_alerts")
         .update({ triggered_at: null, triggered_price_usd: null })

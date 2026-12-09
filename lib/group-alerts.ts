@@ -70,6 +70,7 @@ export async function answerGroupAlertCommand(text: NewInboundText): Promise<boo
   const reply = (body: string) =>
     replyInConversation({
       conversationId: text.conversationId,
+      to: text.from,
       text: body,
       // One reply per inbound text, even if this runs twice.
       idempotencyKey: `group-alert-set-${text.messageId}`,

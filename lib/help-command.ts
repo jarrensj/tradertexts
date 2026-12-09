@@ -34,29 +34,32 @@ export function helpReply(): string {
     "- alert btc 50000: a text when BTC gets there",
     "- alerts: your pending alerts",
     "- watchlist crypto btc eth: save a watchlist",
-    "- A watchlist's name: its prices",
+    "- A watchlist's name: its prices and change since your last check",
     "- watchlists: your watchlists",
     "- delete watchlist crypto: delete it",
     "- join degens: join a group you're invited to, or ask to",
     "- leave degens: leave a group",
     "- groups: your groups and invites",
     "- alert degens btc 50000: alert everyone in a group you run",
+    "- stop: no more texts (start to undo)",
     "Not financial advice.",
   ].join("\n");
 }
 
 /**
- * Replies with the list of commands if a newly received text asks for help.
- * Returns whether it did.
+ * Replies with the list of commands if a newly received text asks for help,
+ * even if the sender opted out. Returns whether it did.
  */
 export async function answerHelpCommand(text: NewInboundText): Promise<boolean> {
   if (!helpCommand(text.body)) return false;
 
   await replyInConversation({
     conversationId: text.conversationId,
+    to: text.from,
     text: helpReply(),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `help-${text.messageId}`,
+    sendWhileOptedOut: "help reply",
   });
   return true;
 }
