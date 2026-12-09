@@ -32,7 +32,7 @@ function formatPrice(price: number): string {
 }
 
 /** "0xd060…9EEC", to name an address in a reply without the whole thing. */
-function shortAddress(address: string): string {
+export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
