@@ -1,4 +1,5 @@
-import { SeaLife, WHALE_SHARK_PIXELS } from "./sea-life";
+import { SeaLife } from "./sea-life";
+import { WHALE_SHARK_PIXELS } from "./whale-shark";
 import { ChatDemo } from "./chat-demo";
 import { demoThread } from "./demo-thread";
 import styles from "./landing.module.css";
@@ -76,9 +77,15 @@ export default async function Home() {
           <span>prices and market caps,</span> one text away.
         </h1>
         {number && (
-          <a className={styles.cta} href={`sms:${number}?&body=${TRY_TEXT}`}>
-            text &ldquo;{TRY_TEXT}&rdquo; to try it
-          </a>
+          <>
+            <a className={styles.cta} href={`sms:${number}?&body=${TRY_TEXT}`}>
+              text &ldquo;{TRY_TEXT}&rdquo; to try it
+            </a>
+            {/* A plain link: the card is a file to open, not a page. */}
+            <a className={styles.saveContact} href="/contact.vcf">
+              save the contact
+            </a>
+          </>
         )}
         <p className={styles.caption}>
           btc, eth, or any Robinhood Chain token address.
