@@ -160,7 +160,7 @@ export function checkWatchlist(
 
   if (unknown.length > 0) {
     return {
-      refused: `Didn't save "${name}": I don't know ${orList(unknown)}. Each item has to be something you could text on its own for a price, like btc or a Robinhood Chain token address.`,
+      refused: `Didn't save "${name}": I don't know ${orList(unknown)}. Each item has to be something you could text on its own for a price, like btc, nvda or a Robinhood Chain token address.`,
     };
   }
   if (items.length === 0) {
