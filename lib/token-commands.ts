@@ -1,13 +1,17 @@
 import "server-only";
 
 import { getDexToken } from "./coinmarketcap";
-import { getDexScreenerToken } from "./dexscreener";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
 
-// TODO: For Robinhood stock tokens CoinMarketCap and DexScreener don't
-// price, use Robinhood's token registry (api.robinhood.com/rhj/assets) with
-// on-chain total supply.
+// TODO: Fall back to DexScreener's free API (GET
+// /tokens/v1/robinhood/{address}) when CoinMarketCap fails or doesn't know a
+// token, once DexScreener confirms its API terms allow texting its data to
+// people. Section 2 bars making "any portion" of the API available to third
+// parties.
+// TODO: For Robinhood stock tokens CoinMarketCap doesn't price, use
+// Robinhood's token registry (api.robinhood.com/rhj/assets) with on-chain
+// total supply.
 
 /** A text that's just a token contract address (0x + 40 hex digits). */
 const ADDRESS = /^0x[0-9a-f]{40}$/i;
@@ -42,49 +46,27 @@ function shortAddress(address: string): string {
 }
 
 /**
- * The reply to a Robinhood Chain token address: its market cap and price.
- * CoinMarketCap's DEX data comes first; DexScreener fills in when
- * CoinMarketCap fails or doesn't know the token.
+ * The reply to a Robinhood Chain token address: its market cap and price,
+ * from CoinMarketCap's DEX data.
  */
 export async function tokenReply(address: string): Promise<string> {
-  let failures = 0;
-  let token: {
-    name: string;
-    symbol: string;
-    priceUsd: number | null;
-    marketCapUsd: number | null;
-    fdvUsd?: number | null;
-  } | null = null;
-
+  let token;
   try {
     token = await getDexToken("robinhood", address);
   } catch (error) {
-    failures++;
     console.error("CoinMarketCap token lookup failed", error);
+    return "Couldn't look up that token right now. Try again in a minute.";
   }
   if (!token) {
-    try {
-      token = await getDexScreenerToken("robinhood", address);
-    } catch (error) {
-      failures++;
-      console.error("DexScreener token lookup failed", error);
-    }
+    return `No market data for ${shortAddress(address)} on Robinhood Chain. It may not be a token, or it isn't trading yet.`;
   }
 
-  if (!token) {
-    return failures === 2
-      ? "Couldn't look up that token right now. Try again in a minute."
-      : `No market data for ${shortAddress(address)} on Robinhood Chain. It may not be a token, or it isn't trading yet.`;
-  }
-
-  const value =
+  const marketCap =
     token.marketCapUsd !== null
       ? `market cap ${COMPACT_USD.format(token.marketCapUsd)}`
-      : token.fdvUsd
-        ? `fully diluted value ${COMPACT_USD.format(token.fdvUsd)}`
-        : "market cap unknown";
+      : "market cap unknown";
   const price = token.priceUsd !== null ? `, price ${formatPrice(token.priceUsd)}` : "";
-  return `${token.name} (${token.symbol}) on Robinhood Chain: ${value}${price}.`;
+  return `${token.name} (${token.symbol}) on Robinhood Chain: ${marketCap}${price}.`;
 }
 
 /**
