@@ -2,8 +2,9 @@
 
 Prices, market caps and price alerts by text. Text a coin, a stock ticker or
 a Robinhood Chain token address to the TraderTexts number and get a reply
-with the latest price. Set alerts and watchlists the same way. Texts go
-through msgbubbles, market data comes from
+with the latest price. Set alerts and watchlists the same way, and log in
+on the website to change your settings. Texts go through msgbubbles, market
+data comes from
 [CoinMarketCap](https://coinmarketcap.com), and everything is stored in
 Supabase.
 
@@ -26,7 +27,10 @@ punctuation don't matter. Group chats are ignored.
 | `watchlist tech nvda tsla btc` | Saves a watchlist called "tech" |
 | `tech` | Prices for everything in your "tech" watchlist |
 | `watchlists` | Your watchlists |
+| `rename watchlist tech to stocks` | Renames it |
 | `delete watchlist tech` | Deletes it |
+| `stop` | No more texts from TraderTexts |
+| `start` | Texts again after a `stop` |
 
 ### Prices
 
@@ -64,6 +68,22 @@ punctuation don't matter. Group chats are ignored.
   and can't be a coin, a ticker or another command.
 - Up to 10 watchlists per number and 10 items per watchlist.
 - Text a watchlist's name to get all its prices in one reply.
+- `rename watchlist tech to stocks` (or `rename tech to stocks`) renames
+  one; the new name follows the same rules.
+- **Moves since you last checked:** off by default. Turned on at
+  `/settings`, each line of a watchlist's reply also says how much it moved
+  since you last texted that watchlist's name, like
+  "Bitcoin (BTC): $60,000.00, +2.3%".
+
+### Stopping texts
+
+- `stop` (or `stopall`, `unsubscribe`, `cancel`, `end`, `quit`, `revoke`,
+  `opt out`) stops all texts from TraderTexts after one confirmation.
+  `start` (or `unstop`, `yes`) turns them back on. Texts can also be turned
+  off and on at `/settings`.
+- While texts are off, TraderTexts still answers `help` and confirms web
+  logins, and nothing else. Alerts aren't texted; they stay pending and can
+  still go off once texts are back on.
 
 ## The website
 
@@ -71,9 +91,15 @@ punctuation don't matter. Group chats are ignored.
   cached for an hour, and a button to text the number. If CoinMarketCap
   isn't reachable or the key isn't set, the thread shows sample prices
   marked "Sample price, not live".
-- **`/send`** and **`/inbox`**: send a text, and read the texts people have
-  sent. Both are behind a shared password (`SITE_PASSWORD`); `proxy.ts`
-  sends visitors to `/gate` to enter it.
+  On phones it also has a "save the contact" link to the TraderTexts
+  contact card (`/contact.vcf`), so the thread shows up by name.
+- **`/login`**: log in by number. Type your phone number and the page shows
+  a 6-digit code; text that code to the TraderTexts number from that phone
+  and the page logs you in. The app never texts first, and only a text from
+  that number can use the code. The landing page links here ("log in", or
+  "log out" once logged in).
+- **`/settings`**: turn texts off and on, turn watchlist moves on and off,
+  and log out. Logged-out visitors are sent to `/login` first.
 - The footer has the not-financial-advice disclaimer and the CoinMarketCap
   credit.
 
@@ -90,6 +116,13 @@ punctuation don't matter. Group chats are ignored.
   `lib/price-alerts.ts` or `lib/watchlists.ts` file.
 - **Market data:** `lib/coinmarketcap.ts` gets coin quotes (several coins in
   one request) and DEX token data.
+- **Opt-outs:** `lib/opt-outs.ts` keeps who has texted STOP or turned texts
+  off. Every send goes through `lib/msgbubbles.ts`, which refuses to text
+  someone who opted out, apart from the few replies above.
+- **Logins:** `lib/login-challenges.ts` handles the codes; the browser
+  keeps a random token in a cookie and the database keeps only its hash. A
+  login is a cookie signed with `SESSION_SECRET` (`lib/session.ts`) that
+  lasts 30 days.
 - **Database:** Supabase Postgres, used only from the server with the
   secret key. Row level security is on for every table, with access granted
   only to `service_role`.
@@ -114,7 +147,6 @@ it.
 
 | Variable | What it's for |
 | --- | --- |
-| `SITE_PASSWORD` | The password for `/send` and `/inbox`. Without it, they stay locked. |
 | `MSGBUBBLES_API_KEY` | Sending texts through msgbubbles |
 | `MSGBUBBLES_PHONE_NUMBER` | The app's number, shown on the landing page |
 | `MSGBUBBLES_WEBHOOK_SECRET` | Checking the webhook's signature |
@@ -122,6 +154,7 @@ it.
 | `SUPABASE_SECRET_KEY` | The Supabase secret (service role) key, used server-side only |
 | `COINMARKETCAP_API_KEY` | Market data |
 | `CRON_SECRET` | Authorizes the alert check; Vercel Cron sends it |
+| `SESSION_SECRET` | Signs login cookies. At least 32 characters; without it nobody can log in, and changing it logs everyone out. |
 
 Keep real values in `.env.local` or the deployment's settings, never in the
 repo.
