@@ -5,7 +5,7 @@ import { hasSiteAccess } from "@/lib/access";
 import { listInboundTexts } from "@/lib/inbound-texts";
 import { LocalTime } from "./local-time";
 
-export const metadata: Metadata = { title: "inbox · trader texts" };
+export const metadata: Metadata = { title: "inbox · TraderTexts" };
 
 // TODO: Add Terms of Service and Privacy Policy pages before anyone outside
 // the team texts this number: the app now stores senders' numbers and texts.

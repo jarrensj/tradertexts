@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { SendForm } from "./send-form";
 
-export const metadata: Metadata = { title: "send a text · trader texts" };
+export const metadata: Metadata = { title: "send a text · TraderTexts" };
 
 export default function SendPage() {
   return (

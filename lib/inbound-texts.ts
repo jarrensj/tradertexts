@@ -19,6 +19,8 @@ export type InboundText = {
 export type NewInboundText = {
   messageId: string;
   conversationId: string;
+  /** The sender: an E.164 phone number or an iMessage email. */
+  from: string;
   body: string | null;
   isGroup: boolean;
 };
@@ -90,6 +92,7 @@ export async function saveInboundText(
   return {
     messageId: payload.message_id,
     conversationId: payload.conversation_id,
+    from: payload.from,
     body: payload.text ?? null,
     isGroup: payload.is_group ?? false,
   };

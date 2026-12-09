@@ -8,8 +8,8 @@ import { answerTextCommand } from "@/lib/text-commands";
 
 /**
  * msgbubbles' webhook. Saves texts people send to the app's number and
- * answers commands ("btc", a token address); other events are acknowledged
- * and ignored. Any 2xx acknowledges a delivery;
+ * answers commands ("btc", "alert btc 50000", a token address); other
+ * events are acknowledged and ignored. Any 2xx acknowledges a delivery;
  * anything else makes msgbubbles retry it (up to 8 times over about a day).
  */
 export async function POST(request: Request) {

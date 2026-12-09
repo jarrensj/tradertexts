@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getDexToken } from "./coinmarketcap";
+import { getDexToken, type DexToken } from "./coinmarketcap";
 import type { NewInboundText } from "./inbound-texts";
 import { replyWhileTyping } from "./msgbubbles";
 
@@ -51,7 +51,11 @@ export async function tokenReply(address: string): Promise<string> {
   if (!token) {
     return `No market data for ${shortAddress(address)} on Robinhood Chain. It may not be a token, or it isn't trading yet.`;
   }
+  return tokenText(token);
+}
 
+/** A token reply's text, for a token CoinMarketCap has market data on. */
+export function tokenText(token: DexToken): string {
   const marketCap =
     token.marketCapUsd !== null
       ? `market cap ${COMPACT_USD.format(token.marketCapUsd)}`
