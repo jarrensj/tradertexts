@@ -2,7 +2,7 @@ import "server-only";
 
 import { coinNamed, getUsdPrice, type Coin } from "./coinmarketcap";
 import type { NewInboundText } from "./inbound-texts";
-import { replyInConversation } from "./msgbubbles";
+import { replyWhileTyping } from "./msgbubbles";
 
 // Texts that ask for a price. The whole text must be the command: case,
 // a leading "$", and surrounding punctuation are ignored ("BTC", "$btc",
@@ -37,16 +37,17 @@ export function priceText(coin: Coin, price: number): string {
 }
 
 /**
- * Replies with the price if a newly received text is a price command.
- * Returns whether it was one.
+ * Replies with the price if a newly received text is a price command,
+ * showing the typing bubble while it looks the price up. Returns whether it
+ * was one.
  */
 export async function answerPriceCommand(text: NewInboundText): Promise<boolean> {
   const coin = priceCommand(text.body);
   if (!coin) return false;
 
-  await replyInConversation({
+  await replyWhileTyping({
     conversationId: text.conversationId,
-    text: await priceReply(coin),
+    compose: () => priceReply(coin),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `price-${text.messageId}`,
   });

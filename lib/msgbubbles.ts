@@ -71,18 +71,83 @@ export async function replyInConversation({
   return postMessage({ conversation_id: conversationId, text }, idempotencyKey);
 }
 
+// How long the typing indicator may hold up a ready reply.
+const TYPING_TIMEOUT_MS = 3_000;
+
+// TODO: Send the price-alert command's replies through this too, once that
+// command lands on main.
+/**
+ * Replies in a conversation with text that takes a moment to work out (a
+ * price lookup, say), showing the typing bubble while `compose` runs. The
+ * bubble is best-effort: if msgbubbles refuses it (SMS threads can't show
+ * one), fails, or is slow, the reply goes out anyway.
+ */
+export async function replyWhileTyping({
+  conversationId,
+  compose,
+  idempotencyKey,
+}: {
+  conversationId: string;
+  compose: () => Promise<string>;
+  idempotencyKey: string;
+}): Promise<SentMessage> {
+  const typing = showTyping(
+    conversationId,
+    AbortSignal.timeout(TYPING_TIMEOUT_MS),
+  ).catch((error) => {
+    if (error instanceof MsgbubblesError && error.code === "unsupported") return;
+    console.error("Showing the typing indicator failed", error);
+  });
+  const text = await compose();
+  // Wait for the typing request so the bubble can't appear after the reply.
+  await typing;
+  return replyInConversation({ conversationId, text, idempotencyKey });
+}
+
+/**
+ * Shows the typing bubble in a conversation. It expires on the recipient's
+ * device by itself, so there's no need to turn it off.
+ */
+export async function showTyping(
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await post(
+    `/chats/${encodeURIComponent(conversationId)}/typing`,
+    { typing: true },
+    { signal },
+  );
+}
+
 async function postMessage(
   message: Record<string, string>,
   idempotencyKey: string,
 ): Promise<SentMessage> {
-  const response = await fetch(`${API_URL}/messages`, {
+  const body = await post("/messages", message, {
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+  const { data } = JSON.parse(body) as { data: SentMessage };
+  return { id: data.id, status: data.status };
+}
+
+/** POSTs JSON to the msgbubbles API and returns the response body. */
+async function post(
+  path: string,
+  json: unknown,
+  {
+    headers,
+    signal,
+  }: { headers?: Record<string, string>; signal?: AbortSignal } = {},
+): Promise<string> {
+  const response = await fetch(`${API_URL}${path}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${requireEnv("MSGBUBBLES_API_KEY")}`,
       "Content-Type": "application/json",
-      "Idempotency-Key": idempotencyKey,
+      ...headers,
     },
-    body: JSON.stringify(message),
+    body: JSON.stringify(json),
+    signal,
   });
 
   const body = await response.text();
@@ -94,8 +159,7 @@ async function postMessage(
       error.message ?? `msgbubbles responded ${response.status}`,
     );
   }
-  const { data } = JSON.parse(body) as { data: SentMessage };
-  return { id: data.id, status: data.status };
+  return body;
 }
 
 /** The msgbubbles number this app texts from and receives texts on. */
