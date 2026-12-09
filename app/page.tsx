@@ -81,7 +81,8 @@ export default async function Home() {
             <a className={styles.cta} href={`sms:${number}?&body=${TRY_TEXT}`}>
               text &ldquo;{TRY_TEXT}&rdquo; to try it
             </a>
-            {/* A plain link: the card is a file to open, not a page. */}
+            {/* A plain link: the card is a file to open, not a page. Shown only
+                on touch screens (see .saveContact). */}
             <a className={styles.saveContact} href="/contact.vcf">
               save the contact
             </a>

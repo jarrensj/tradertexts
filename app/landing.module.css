@@ -618,9 +618,11 @@
   outline-offset: 3px;
 }
 
-/* Saving the contact card: quieter than the button above it. */
+/* Saving the contact card: quieter than the button above it. Only on
+   phones and tablets, where opening the card offers to add it to
+   Contacts; a desktop browser just downloads a file. */
 .saveContact {
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
   width: min(100%, 420px);
@@ -649,6 +651,12 @@
 .saveContact:focus-visible {
   outline: 2px solid var(--ios-blue);
   outline-offset: 3px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .saveContact {
+    display: flex;
+  }
 }
 
 .caption {
