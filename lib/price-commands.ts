@@ -47,6 +47,7 @@ export async function answerPriceCommand(text: NewInboundText): Promise<boolean>
 
   await replyWhileTyping({
     conversationId: text.conversationId,
+    to: text.from,
     compose: () => priceReply(coin),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `price-${text.messageId}`,
