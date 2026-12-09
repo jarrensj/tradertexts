@@ -4,12 +4,11 @@ import { countRecentTexts, type NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
 
 // The most texts one sender gets answered in a rolling hour. Answering a
-// text can cost CoinMarketCap credits (up to about 10 for a watchlist of
-// stock tokens), a typing bubble and a reply, so without a cap one scripted
-// sender could use up the monthly CoinMarketCap and msgbubbles quotas, and
-// prices, alerts and logging in would stop for everyone. Every one-to-one
-// text counts, answered or not; group chats don't. TEXT_LIMIT_REPLY says
-// "an hour", so change it with the window.
+// text sends msgbubbles a typing bubble and a reply, so without a cap one
+// scripted sender could use up the app's msgbubbles sends, and replies,
+// alerts and logging in would stop for everyone. Every one-to-one text
+// counts, answered or not; group chats don't. TEXT_LIMIT_REPLY says "an
+// hour", so change it with the window.
 const TEXT_LIMIT = 30;
 const TEXT_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 
