@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "trader texts" };
 
 export default function GatePage({ searchParams }: PageProps<"/gate">) {
   return (
-    <main className="flex min-h-screen items-center justify-center">
+    <main className="flex flex-1 items-center justify-center">
       <Suspense>
         <GateForm searchParams={searchParams} />
       </Suspense>
