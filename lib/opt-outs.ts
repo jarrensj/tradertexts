@@ -3,9 +3,10 @@ import "server-only";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import { getDb } from "./supabase";
 
-// Who has opted out of texts. While someone has, msgbubbles.ts's opt-out
-// guard refuses every text to them except the one confirming their STOP and
-// replies to HELP. On this app's dedicated number a STOP arrives as an
+// Who has opted out of texts, by texting STOP or by turning texts off on
+// /settings. While someone has, msgbubbles.ts's opt-out guard refuses every
+// text to them except the one confirming their STOP, replies to HELP and
+// login confirmations. On this app's dedicated number a STOP arrives as an
 // ordinary text and msgbubbles doesn't block later sends, so keeping this
 // list is up to the app (https://docs.msgbubbles.com/messages#opt-outs).
 
@@ -47,7 +48,7 @@ export function optOutKeyword(text: string | null): OptOutKeyword | null {
  * A handle as opt-outs are kept and looked up: a phone number in E.164 (US
  * is assumed without a country code, as when texting), anything else (an
  * iMessage email) lowercase. So a STOP from a number blocks a text to it
- * however /send's form writes it, and one from an email blocks it in any
+ * however the number is written, and one from an email blocks it in any
  * case.
  */
 export function optOutHandle(handle: string): string {
@@ -90,9 +91,10 @@ export async function optedOutHandles(handles: string[]): Promise<Set<string>> {
 
 /**
  * Where an opt-out came from: "text", a STOP texted to this app's number;
- * "msgbubbles", msgbubbles reporting one from a shared number.
+ * "web", texts turned off on /settings; "msgbubbles", msgbubbles reporting
+ * one from a shared number.
  */
-type OptOutSource = "text" | "msgbubbles";
+type OptOutSource = "text" | "web" | "msgbubbles";
 
 /**
  * Opts `handle` out. Returns whether this did, or false if they already had
@@ -115,9 +117,10 @@ export async function optOut(
   if (error) throw new Error(`Saving an opt-out failed: ${error.message}`);
   if (data.length > 0) return true;
 
-  if (source === "text") {
-    // They'd opted out on a shared number. Now that they've texted STOP here
-    // too, only a START here undoes it (see optInFromMsgbubbles).
+  if (source !== "msgbubbles") {
+    // They'd opted out on a shared number. Now that they've opted out here
+    // too, a START on a shared number no longer undoes it (see
+    // optInFromMsgbubbles).
     const { error: updateError } = await db
       .from("opt_outs")
       .update({ source })
@@ -129,24 +132,25 @@ export async function optOut(
 }
 
 /**
- * Opts `handle` back in, after they texted START. Returns whether they had
- * opted out.
+ * Opts `handle` back in, after they texted START to this app or turned
+ * texts on at /settings. Either undoes an opt-out from any source. Returns
+ * when they had opted out (an ISO time), or null if they hadn't.
  */
-export async function optIn(handle: string): Promise<boolean> {
+export async function optIn(handle: string): Promise<string | null> {
   const { data, error } = await getDb()
     .from("opt_outs")
     .delete()
     .eq("handle", optOutHandle(handle))
-    .select("handle");
+    .select("opted_out_at");
   if (error) throw new Error(`Deleting an opt-out failed: ${error.message}`);
-  return data.length > 0;
+  return (data as { opted_out_at: string }[])[0]?.opted_out_at ?? null;
 }
 
 /**
  * Opts `handle` back in after msgbubbles reported a START on a shared number
  * at `at`. That only undoes an opt-out msgbubbles reported, and not one newer
  * than the START (events can arrive out of order), so it never undoes a STOP
- * texted to this app's own number.
+ * texted to this app's own number or texts turned off on /settings.
  */
 async function optInFromMsgbubbles(handle: string, at: string): Promise<void> {
   const { error } = await getDb()
