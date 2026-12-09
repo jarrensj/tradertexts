@@ -108,6 +108,7 @@ export async function answerTokenCommand(text: NewInboundText): Promise<boolean>
 
   await replyWhileTyping({
     conversationId: text.conversationId,
+    to: text.from,
     compose: () => tokenReply(address),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `token-${text.messageId}`,

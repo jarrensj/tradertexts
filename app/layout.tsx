@@ -29,7 +29,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           involves risk: you&apos;re responsible for your own decisions, and
           TraderTexts isn&apos;t responsible for any losses. Data provided by{" "}
           {/* CoinMarketCap's API terms require this exact credit and link. */}
-          <a href="https://coinmarketcap.com" className="underline">
+          <a
+            href="https://coinmarketcap.com"
+            target="_blank"
+            rel="noopener"
+            className="underline"
+          >
             CoinMarketCap.com
           </a>
           .
