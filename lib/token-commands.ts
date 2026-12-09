@@ -2,7 +2,7 @@ import "server-only";
 
 import { getDexToken } from "./coinmarketcap";
 import type { NewInboundText } from "./inbound-texts";
-import { replyInConversation } from "./msgbubbles";
+import { replyWhileTyping } from "./msgbubbles";
 
 /** A text that's just a token contract address (0x + 40 hex digits). */
 const ADDRESS = /^0x[0-9a-f]{40}$/i;
@@ -62,15 +62,16 @@ export async function tokenReply(address: string): Promise<string> {
 
 /**
  * Replies with the token's market cap if a newly received text is just a
- * contract address. Returns whether it was one.
+ * contract address, showing the typing bubble while it looks the token up.
+ * Returns whether it was one.
  */
 export async function answerTokenCommand(text: NewInboundText): Promise<boolean> {
   const address = tokenCommand(text.body);
   if (!address) return false;
 
-  await replyInConversation({
+  await replyWhileTyping({
     conversationId: text.conversationId,
-    text: await tokenReply(address),
+    compose: () => tokenReply(address),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `token-${text.messageId}`,
   });

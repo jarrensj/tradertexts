@@ -74,8 +74,8 @@ export async function replyInConversation({
 // How long the typing indicator may hold up a ready reply.
 const TYPING_TIMEOUT_MS = 3_000;
 
-// TODO: Send the token-address and price-alert command replies through this
-// too, once those commands land on main.
+// TODO: Send the price-alert command's replies through this too, once that
+// command lands on main.
 /**
  * Replies in a conversation with text that takes a moment to work out (a
  * price lookup, say), showing the typing bubble while `compose` runs. The
