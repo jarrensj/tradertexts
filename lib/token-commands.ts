@@ -5,10 +5,6 @@ import { getDexScreenerToken } from "./dexscreener";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
 
-// TODO: For Robinhood stock tokens CoinMarketCap and DexScreener don't
-// price, use Robinhood's token registry (api.robinhood.com/rhj/assets) with
-// on-chain total supply.
-
 /** A text that's just a token contract address (0x + 40 hex digits). */
 const ADDRESS = /^0x[0-9a-f]{40}$/i;
 
