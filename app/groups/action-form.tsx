@@ -8,33 +8,39 @@ import styles from "./groups.module.css";
 type Action = (previous: GroupFormState, form: FormData) => Promise<GroupFormState>;
 
 /** A submit button; its intent is sent as the form's "intent" field. */
-type Button = { intent: string; label: string; tone?: "primary" | "danger" };
+type Button = { intent: string; label: string; tone?: "primary" | "plain" | "danger" };
 
-/** A text field the form asks for, like a group's name. */
+/** A text field the form asks for, like a username. */
 type Field = {
   name: string;
   label: string;
   hint?: string;
+  /** Shown in front of the field, like "@". */
+  prefix?: string;
 };
 
-const TONES = { primary: styles.cta, danger: styles.danger };
+const BUTTON_TONES = { primary: styles.small, plain: styles.smallPlain, danger: styles.smallDanger };
+const WIDE_TONES = { primary: styles.cta, plain: styles.secondary, danger: styles.danger };
 
 /**
  * A form on the groups pages: hidden fields saying what it's about (a
- * group's name, never a person's number), maybe one text field, and its
- * buttons. What the action says back shows under it, and a refused entry
- * stays in the field to fix.
+ * group's name, a member row's id, never a person's number), maybe one text
+ * field, and its buttons. What the action says back shows under it, and a
+ * refused entry stays in the field to fix. `wide` lays it out as a full
+ * form with big buttons rather than a row's small ones.
  */
 export function ActionForm({
   action,
   hidden,
   field,
   buttons,
+  wide = false,
 }: {
   action: Action;
   hidden?: Record<string, string | number>;
   field?: Field;
   buttons: Button[];
+  wide?: boolean;
 }) {
   const [state, submit, pending] = useActionState<GroupFormState, FormData>(
     async (previous, form) => {
@@ -59,7 +65,7 @@ export function ActionForm({
     .join(" ");
 
   return (
-    <form action={submit} className={styles.form} noValidate>
+    <form action={submit} className={wide ? styles.form : styles.rowForm} noValidate>
       {Object.entries(hidden ?? {}).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
@@ -68,19 +74,26 @@ export function ActionForm({
           <label htmlFor={`${id}-field`} className={styles.label}>
             {field.label}
           </label>
-          <input
-            id={`${id}-field`}
-            name={field.name}
-            type="text"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            defaultValue={state.typed ?? ""}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={describedBy || undefined}
-            className={styles.input}
-          />
+          <div className={styles.inputWrap}>
+            {field.prefix && (
+              <span className={styles.prefix} aria-hidden="true">
+                {field.prefix}
+              </span>
+            )}
+            <input
+              id={`${id}-field`}
+              name={field.name}
+              type="text"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              defaultValue={state.typed ?? ""}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={describedBy || undefined}
+              className={field.prefix ? `${styles.input} ${styles.prefixed}` : styles.input}
+            />
+          </div>
           {field.hint && (
             <p id={`${id}-hint`} className={styles.hint}>
               {field.hint}
@@ -88,15 +101,15 @@ export function ActionForm({
           )}
         </>
       )}
-      <div className={styles.wideButtons}>
-        {buttons.map(({ intent, label, tone = "primary" }) => (
+      <div className={wide ? styles.wideButtons : styles.rowButtons}>
+        {buttons.map(({ intent, label, tone = "plain" }) => (
           <button
             key={intent}
             type="submit"
             name="intent"
             value={intent}
             disabled={pending}
-            className={TONES[tone]}
+            className={(wide ? WIDE_TONES : BUTTON_TONES)[tone]}
           >
             {label}
           </button>
