@@ -41,12 +41,11 @@ export async function priceReply(coin: Coin): Promise<string> {
 
 /**
  * Replies with the price if a newly received text is a price command.
- * Group chats are left alone.
+ * Returns whether it was one.
  */
-export async function answerPriceCommand(text: NewInboundText): Promise<void> {
-  if (text.isGroup) return;
+export async function answerPriceCommand(text: NewInboundText): Promise<boolean> {
   const coin = priceCommand(text.body);
-  if (!coin) return;
+  if (!coin) return false;
 
   await replyInConversation({
     conversationId: text.conversationId,
@@ -54,4 +53,5 @@ export async function answerPriceCommand(text: NewInboundText): Promise<void> {
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `price-${text.messageId}`,
   });
+  return true;
 }
