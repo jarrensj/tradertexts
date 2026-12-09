@@ -33,7 +33,7 @@ import { answerShowWatchlistCommand, answerWatchlistCommand } from "./watchlists
  * likelier meant for the people in it. Opting out takes a STOP texted to the
  * app directly.
  *
- * Someone who sent more than 30 texts in the last hour gets one text saying
+ * Someone who sent more than 60 texts in the last hour gets one text saying
  * so, then only STOP and START acted on until they're back under (see
  * text-limit.ts), so they can't log in by text meanwhile either. Their
  * texts are still saved.

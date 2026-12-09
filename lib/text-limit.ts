@@ -9,7 +9,7 @@ import { replyInConversation } from "./msgbubbles";
 // alerts and logging in would stop for everyone. Every one-to-one text
 // counts, answered or not; group chats don't. TEXT_LIMIT_REPLY says "an
 // hour", so change it with the window.
-const TEXT_LIMIT = 30;
+const TEXT_LIMIT = 60;
 const TEXT_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 
 /** The one text someone gets when they go over the limit. */
