@@ -565,10 +565,11 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  /* At least as wide as "log out" (7 monospace characters and the link's
-     padding), so it takes the place of the "log in" placeholder without
-     moving anything. */
-  min-width: calc(7ch + 24px);
+  /* At least as wide as the logged-in links, "settings" and "log out" (15
+     monospace characters and two links' padding), so they take the place of
+     the "log in" placeholder without moving anything. A new account link
+     needs its width added here. */
+  min-width: calc(15ch + 48px);
   /* The tap targets reach into the page's padding, so the words line up
      with its edge. */
   margin: 0 -12px 0 auto;

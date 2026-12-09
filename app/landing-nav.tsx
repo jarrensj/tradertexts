@@ -7,10 +7,13 @@ import styles from "./landing.module.css";
 
 // Pages for people who are logged in, linked before "log out". Adding a
 // page is one line here.
-const ACCOUNT_LINKS: { href: Route; label: string }[] = [];
+const ACCOUNT_LINKS: { href: Route; label: string }[] = [
+  { href: "/settings", label: "settings" },
+];
 
 /**
- * The landing page's top right: "log in", or "log out" once logged in.
+ * The landing page's top right: "log in", or "settings" and "log out" once
+ * logged in.
  * Only the session read waits for the request, so the rest of the page
  * still prerenders. Until it's read, the "log in" link holds the spot.
  */
