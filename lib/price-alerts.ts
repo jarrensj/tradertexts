@@ -7,6 +7,7 @@ import {
   getUsdPrices,
   type Coin,
 } from "./coinmarketcap";
+import { textGroup } from "./groups";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
 import { USD } from "./price-commands";
@@ -16,12 +17,12 @@ import { getDb } from "./supabase";
 // them when someone texts STOP.
 
 /** Pending alerts one person can have at once, of both kinds together. */
-const MAX_PENDING_PER_HANDLE = 10;
+export const MAX_PENDING_PER_HANDLE = 10;
 
 // A percent alert's move: at least this, and under 100 (a 100% fall is $0).
 // Smaller moves would go off on about the next check.
-const MIN_PERCENT = 0.1;
-const MAX_PERCENT = 100;
+export const MIN_PERCENT = 0.1;
+export const MAX_PERCENT = 100;
 
 /**
  * A text as the alert commands read it: lowercase, single spaces, no
@@ -82,7 +83,7 @@ export function alertCommand(text: string | null): AlertRequest | null {
 }
 
 /** A target price: whole dollars ("$50,000"), or with cents ("$2,000.50"). */
-function formatTarget(usd: number): string {
+export function formatTarget(usd: number): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
@@ -91,24 +92,24 @@ function formatTarget(usd: number): string {
   }).format(usd);
 }
 
-type Direction = "above" | "below";
+export type Direction = "above" | "below";
 
 /**
  * An alert's kind and the columns only that kind has: a price target and
  * which side of the price it was on, or a percent and the price it's
  * measured from.
  */
-type AlertTerms =
+export type AlertTerms =
   | { kind: "price"; target_usd: number; direction: Direction }
   | { kind: "percent"; percent: number; baseline_usd: number };
 
 /** An alert's condition as the texts about it word it: "above $50,000". */
-function alertCondition(direction: Direction, targetUsd: number): string {
+export function alertCondition(direction: Direction, targetUsd: number): string {
   return `${direction} ${formatTarget(targetUsd)}`;
 }
 
 /** A percent alert's condition as the texts word it: "moves 5% from $91,234.50". */
-function percentCondition(percent: number, baselineUsd: number): string {
+export function percentCondition(percent: number, baselineUsd: number): string {
   return `moves ${percent}% from ${USD.format(baselineUsd)}`;
 }
 
@@ -216,16 +217,24 @@ export function listAlertsCommand(text: string | null): boolean {
   return LIST_ALERTS_PATTERN.test(normalize(text));
 }
 
-/** A pending alert, as the list reply needs it. */
-type ListedAlert = AlertTerms & { coin_symbol: string };
+/**
+ * A pending alert, as the list reply needs it: with the group's name if
+ * it's for a group.
+ */
+type ListedAlert = AlertTerms & { coin_symbol: string; group?: string | null };
 
-/** A pending alert as the list words it: "BTC above $50,000". */
-function listedAlertLine(alert: ListedAlert): string {
+/** An alert's coin and condition: "BTC above $50,000". */
+export function alertSummary(alert: AlertTerms & { coin_symbol: string }): string {
   const condition =
     alert.kind === "percent"
       ? percentCondition(Number(alert.percent), Number(alert.baseline_usd))
       : alertCondition(alert.direction, Number(alert.target_usd));
-  return `- ${alert.coin_symbol} ${condition}`;
+  return `${alert.coin_symbol} ${condition}`;
+}
+
+/** A pending alert as the list words it: "BTC above $50,000 (degens)". */
+function listedAlertLine(alert: ListedAlert): string {
+  return `- ${alertSummary(alert)}${alert.group ? ` (${alert.group})` : ""}`;
 }
 
 /** The reply listing someone's pending alerts, or saying there are none. */
@@ -241,14 +250,15 @@ export function listAlertsReply(alerts: ListedAlert[]): string {
 /**
  * Replies with the sender's pending alerts if a newly received text asks
  * for them. Only alerts set by the same handle are listed, the same
- * scoping as the per-person cap. Returns whether it was a list command.
+ * scoping as the per-person cap; ones they set for a group are marked with
+ * its name. Returns whether it was a list command.
  */
 export async function answerListAlertsCommand(text: NewInboundText): Promise<boolean> {
   if (!listAlertsCommand(text.body)) return false;
 
   const { data, error } = await getDb()
     .from("price_alerts")
-    .select("kind, coin_symbol, target_usd, direction, percent, baseline_usd")
+    .select("kind, coin_symbol, target_usd, direction, percent, baseline_usd, group_id")
     .eq("handle", text.from)
     .is("triggered_at", null)
     // By coin, then lowest target first, then percent alerts (no target;
@@ -258,10 +268,21 @@ export async function answerListAlertsCommand(text: NewInboundText): Promise<boo
     .order("percent")
     .order("id");
   if (error) throw new Error(`Loading price alerts failed: ${error.message}`);
+  const alerts = data as (ListedAlert & { group_id: number | null })[];
+  const groupIds = [...new Set(alerts.flatMap((alert) => alert.group_id ?? []))];
+  if (groupIds.length > 0) {
+    const { data: groups, error: groupError } = await getDb()
+      .from("groups")
+      .select("id, slug")
+      .in("id", groupIds);
+    if (groupError) throw new Error(`Loading groups failed: ${groupError.message}`);
+    const slugs = new Map((groups as { id: number; slug: string }[]).map((g) => [g.id, g.slug]));
+    for (const alert of alerts) alert.group = alert.group_id ? slugs.get(alert.group_id) : null;
+  }
 
   await replyInConversation({
     conversationId: text.conversationId,
-    text: listAlertsReply(data as ListedAlert[]),
+    text: listAlertsReply(alerts),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `alert-list-${text.messageId}`,
   });
@@ -271,6 +292,8 @@ export async function answerListAlertsCommand(text: NewInboundText): Promise<boo
 type PendingAlert = AlertTerms & {
   id: number;
   conversation_id: string;
+  handle: string;
+  group_id: number | null;
   coin_id: number;
 };
 
@@ -284,9 +307,17 @@ const MOVE = new Intl.NumberFormat("en-US", {
  * The text an alert sends at this price, or null if the price doesn't set
  * it off. A price alert goes off when the price reaches its target, and a
  * percent alert when |price - baseline| / baseline is at least its percent.
+ * For a group alert, `setter` is its setter's username: the text follows
+ * "degens · @whale: ", so it reads "BTC alert, Bitcoin is …, above
+ * @whale's $100,000 target." instead of "BTC alert: … your … target."
  */
-function firedText(alert: PendingAlert, coin: Coin, price: number): string | null {
-  const now = `${coin.symbol} alert: ${coin.name} is ${USD.format(price)}`;
+function firedText(
+  alert: PendingAlert,
+  coin: Coin,
+  price: number,
+  setter?: string,
+): string | null {
+  const now = `${coin.symbol} alert${setter ? "," : ":"} ${coin.name} is ${USD.format(price)}`;
   if (alert.kind === "percent") {
     const baseline = Number(alert.baseline_usd);
     const move = (price - baseline) / baseline;
@@ -296,7 +327,8 @@ function firedText(alert: PendingAlert, coin: Coin, price: number): string | nul
   const target = Number(alert.target_usd);
   const reached = alert.direction === "above" ? price >= target : price <= target;
   if (!reached) return null;
-  return `${now}, ${alert.direction} your ${formatTarget(target)} target.`;
+  const whose = setter ? `@${setter}'s` : "your";
+  return `${now}, ${alert.direction} ${whose} ${formatTarget(target)} target.`;
 }
 
 /** What one check did. */
@@ -313,7 +345,7 @@ export async function checkPriceAlerts(): Promise<AlertCheck> {
   const db = getDb();
   const { data, error } = await db
     .from("price_alerts")
-    .select("id, conversation_id, coin_id, kind, target_usd, direction, percent, baseline_usd")
+    .select("id, conversation_id, handle, group_id, coin_id, kind, target_usd, direction, percent, baseline_usd")
     .is("triggered_at", null)
     .limit(1000);
   if (error) throw new Error(`Loading price alerts failed: ${error.message}`);
@@ -344,12 +376,16 @@ export async function checkPriceAlerts(): Promise<AlertCheck> {
     if (claimed.length === 0) continue;
 
     try {
-      await replyInConversation({
-        conversationId: alert.conversation_id,
-        text: message,
-        idempotencyKey: `alert-fired-${alert.id}`,
-      });
-      result.fired++;
+      if (alert.group_id === null) {
+        await replyInConversation({
+          conversationId: alert.conversation_id,
+          text: message,
+          idempotencyKey: `alert-fired-${alert.id}`,
+        });
+        result.fired++;
+      } else if (await textGroupAlert({ ...alert, group_id: alert.group_id }, coin, price)) {
+        result.fired++;
+      }
     } catch (sendError) {
       console.error(`Texting price alert ${alert.id} failed`, sendError);
       result.failed++;
@@ -360,4 +396,35 @@ export async function checkPriceAlerts(): Promise<AlertCheck> {
     }
   }
   return result;
+}
+
+/**
+ * Texts a group alert that went off to everyone in its group right now,
+ * each on their own: "degens · @whale: BTC alert, Bitcoin is $100,120.50,
+ * above @whale's $100,000 target." People who left or were removed since
+ * it was set aren't texted. Each member's text has its own key, so when
+ * every send fails and the check retries, nobody is texted twice; if only
+ * some fail, those members miss it. Returns false, texting nobody, if its
+ * setter can't set the group's alerts any more; it stays claimed.
+ */
+async function textGroupAlert(
+  alert: PendingAlert & { group_id: number },
+  coin: Coin,
+  price: number,
+): Promise<boolean> {
+  const texts = await textGroup({
+    groupId: alert.group_id,
+    handle: alert.handle,
+    compose: ({ slug, setter }) =>
+      `${slug} · @${setter}: ${firedText(alert, coin, price, setter)}`,
+    key: (memberId) => `group-alert-fired-${alert.id}-${memberId}`,
+  });
+  if (!texts) {
+    console.warn(`Group alert ${alert.id} went off, but its setter can't alert the group any more`);
+    return false;
+  }
+  if (texts.sent === 0 && texts.failed > 0) {
+    throw new Error(`Every text of group alert ${alert.id} failed`);
+  }
+  return true;
 }

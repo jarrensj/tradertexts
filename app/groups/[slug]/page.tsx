@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { listGroupAlerts, type GroupAlert } from "@/lib/group-alerts";
 import { groupPage, MAX_MEMBERS, type GroupPage, type Person } from "@/lib/groups";
 import { getUsername } from "@/lib/profiles";
 import { getSessionHandle } from "@/lib/session";
 import { ActionForm } from "../action-form";
 import {
+  deleteAlertAction,
   deleteGroupAction,
   inviteAction,
   joinAction,
@@ -51,8 +53,15 @@ async function Group({ params }: { params: PageProps<"/groups/[slug]">["params"]
 
   let page: GroupPage | null = null;
   let username: string | null = null;
+  let alerts: GroupAlert[] | null = null;
   try {
-    if (valid) [page, username] = await Promise.all([groupPage(handle, slug), getUsername(handle)]);
+    if (valid) {
+      [page, username, alerts] = await Promise.all([
+        groupPage(handle, slug),
+        getUsername(handle),
+        listGroupAlerts(handle, slug),
+      ]);
+    }
   } catch (error) {
     console.error("Loading a group failed", error);
     return (
@@ -84,7 +93,7 @@ async function Group({ params }: { params: PageProps<"/groups/[slug]">["params"]
     <>
       <h1 className={styles.title}>{page.slug}</h1>
       {me.status === "active" ? (
-        <Inside page={page} role={me.role} />
+        <Inside page={page} role={me.role} alerts={alerts ?? []} />
       ) : me.status === "invited" ? (
         <>
           <p className={styles.lede}>
@@ -143,7 +152,15 @@ async function Group({ params }: { params: PageProps<"/groups/[slug]">["params"]
 }
 
 /** The page for someone in the group: its members, and what they can do. */
-function Inside({ page, role }: { page: GroupPage; role: Person["role"] }) {
+function Inside({
+  page,
+  role,
+  alerts,
+}: {
+  page: GroupPage;
+  role: Person["role"];
+  alerts: GroupAlert[];
+}) {
   const manager = role === "owner" || role === "admin";
   const slug = page.slug;
   return (
@@ -168,6 +185,44 @@ function Inside({ page, role }: { page: GroupPage; role: Person["role"] }) {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className={styles.section} aria-labelledby="alerts">
+        <h2 id="alerts" className={styles.sectionTitle}>
+          Alerts · {alerts.length}
+        </h2>
+        {alerts.length > 0 ? (
+          <ul className={styles.list}>
+            {alerts.map((alert) => (
+              <li key={alert.id} className={styles.row}>
+                <span className={styles.who}>
+                  <span className={styles.alert}>{alert.summary}</span>
+                  <span className={styles.meta}>by @{alert.setter}</span>
+                </span>
+                {manager && (
+                  <ActionForm
+                    action={deleteAlertAction}
+                    hidden={{ slug, alert: alert.id }}
+                    buttons={[{ intent: "delete", label: "Delete", tone: "danger" }]}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={styles.empty}>No alerts waiting.</p>
+        )}
+        <p className={styles.note}>
+          {manager ? (
+            <>
+              To set one, text <code className={styles.code}>alert {slug} btc 100000</code> or{" "}
+              <code className={styles.code}>alert {slug} btc 5%</code> to TraderTexts.
+              Everyone here gets a text when it&apos;s set and when it goes off.
+            </>
+          ) : (
+            "Its owner and admins set them. You get a text when one is set and when it goes off."
+          )}
+        </p>
       </section>
 
       {manager && (

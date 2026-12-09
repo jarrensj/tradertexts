@@ -1,5 +1,6 @@
 import "server-only";
 
+import { answerGroupAlertCommand } from "./group-alerts";
 import { answerGroupCommand } from "./group-commands";
 import { answerHelpCommand } from "./help-command";
 import type { NewInboundText } from "./inbound-texts";
@@ -12,9 +13,10 @@ import { answerShowWatchlistCommand, answerWatchlistCommand } from "./watchlists
 /**
  * Runs the command a newly received text asks for, if any: a code from the
  * website's login page ("482913"), the list of commands ("help"), setting a
- * price alert ("alert btc 50000"), listing your pending alerts ("alerts"),
- * saving, listing or deleting watchlists ("watchlist tech btc eth",
- * "watchlists", "delete watchlist tech"), joining, leaving or listing groups
+ * price alert ("alert btc 50000") or one for a group you run ("alert degens
+ * btc 100000"), listing your pending alerts ("alerts"), saving, listing or
+ * deleting watchlists ("watchlist tech btc eth", "watchlists", "delete
+ * watchlist tech"), joining, leaving or listing groups
  * ("join degens", "leave degens", "groups"), a Robinhood Chain token's
  * market cap (a contract address), a price lookup ("btc"), or showing one of
  * your watchlists (its name, "tech"). Each command matches only a whole text
@@ -29,6 +31,7 @@ export async function answerTextCommand(text: NewInboundText): Promise<void> {
   if (await answerLoginCodeCommand(text)) return;
   if (await answerHelpCommand(text)) return;
   if (await answerAlertCommand(text)) return;
+  if (await answerGroupAlertCommand(text)) return;
   if (await answerListAlertsCommand(text)) return;
   if (await answerWatchlistCommand(text)) return;
   if (await answerGroupCommand(text)) return;

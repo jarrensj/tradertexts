@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+import { deleteGroupAlert } from "@/lib/group-alerts";
 import {
   createGroup,
   deleteGroup,
@@ -338,4 +339,29 @@ export async function deleteGroupAction(
     message: result === "mismatch" ? `Type ${slug} to delete it.` : "Only the group's owner can delete it.",
     typed: echo,
   };
+}
+
+/** An owner or admin deletes one of the group's pending alerts. */
+export async function deleteAlertAction(
+  _previous: GroupFormState,
+  form: FormData,
+): Promise<GroupFormState> {
+  const slug = slugField(form);
+  const handle = await requireHandle(slug);
+  const id = Number(field(form, "alert"));
+  if (!slug || !Number.isSafeInteger(id) || id <= 0) return { ok: false, message: CHANGED };
+
+  let result;
+  try {
+    result = await deleteGroupAlert(handle, slug, id);
+  } catch (error) {
+    console.error("Deleting a group alert failed", error);
+    return { ok: false, message: TRY_AGAIN };
+  }
+  if (result === "forbidden") return { ok: false, message: FORBIDDEN };
+  refresh();
+  if (result === "gone") {
+    return { ok: false, message: "That alert isn't waiting any more. It may have just gone off." };
+  }
+  return { ok: true, message: `Deleted the ${result.summary} alert.` };
 }
