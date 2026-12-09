@@ -3,11 +3,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { isOptedOut } from "@/lib/opt-outs";
+import { getUsername } from "@/lib/profiles";
 import { describeHandle, getSessionHandle } from "@/lib/session";
 import { DEFAULT_SETTINGS, getUserSettings } from "@/lib/user-settings";
 import { logOut } from "../login/actions";
 import styles from "./settings.module.css";
 import { TextsForm } from "./texts-form";
+import { UsernameForm } from "./username-form";
 import { WatchlistMovesForm } from "./watchlist-moves-form";
 
 export const metadata: Metadata = {
@@ -37,11 +39,16 @@ async function Settings() {
   const handle = await getSessionHandle();
   if (!handle) redirect("/login?from=/settings");
 
+  let username: string | null = null;
   let textsOff = false;
   let settings = DEFAULT_SETTINGS;
   let loaded = true;
   try {
-    [textsOff, settings] = await Promise.all([isOptedOut(handle), getUserSettings(handle)]);
+    [username, textsOff, settings] = await Promise.all([
+      getUsername(handle),
+      isOptedOut(handle),
+      getUserSettings(handle),
+    ]);
   } catch (error) {
     console.error("Loading settings failed", error);
     loaded = false;
@@ -52,6 +59,7 @@ async function Settings() {
       <p className={styles.lede}>Logged in as {describeHandle(handle)}.</p>
       {loaded ? (
         <>
+          <UsernameForm current={username} />
           <TextsForm off={textsOff} />
           <WatchlistMovesForm on={settings.showWatchlistMoves} />
         </>
