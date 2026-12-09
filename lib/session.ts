@@ -34,6 +34,19 @@ function sign(payload: string, secret: string): Buffer {
 }
 
 /**
+ * A keyed hash (HMAC-SHA256, hex) of `value` under SESSION_SECRET, for
+ * keeping something that identifies a person, like an IP address, without
+ * keeping it: without the secret, nobody can tell what was hashed by trying
+ * every value. `label` (no dots) keeps one use's hashes from matching
+ * another's, or a session signature.
+ */
+export function keyedHash(label: string, value: string): string {
+  const secret = sessionSecret();
+  if (!secret) throw new Error("SESSION_SECRET is not set");
+  return createHmac("sha256", secret).update(`${label}.${value}`).digest("hex");
+}
+
+/**
  * A session cookie value for `handle`: "<payload>.<signature>", where the
  * payload is base64url JSON { h: handle, exp: unix seconds }.
  */

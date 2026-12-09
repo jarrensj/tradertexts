@@ -1,7 +1,8 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
+import { clientKey } from "@/lib/client-ip";
 import {
   claimChallenge,
   forgetChallenge,
@@ -24,14 +25,20 @@ const BUSY_ERROR = "Lots of people are logging in right now. Try again in a few 
 
 function waitError(seconds: number): string {
   const wait = seconds === 1 ? "1 second" : `${seconds} seconds`;
-  return `You just asked for a code for this number. Try again in ${wait}.`;
+  return `You just asked for a code. Try again in ${wait}.`;
+}
+
+function ipLimitError(minutes: number): string {
+  const wait = minutes === 1 ? "1 minute" : `${minutes} minutes`;
+  return `Too many login requests from here. Try again in ${wait}.`;
 }
 
 /**
  * Gets this browser a code to text in from `phone` (its current one if it
  * still works), and keeps the matching token in an httpOnly cookie. Nothing
- * is texted to the number. A new code replaces the number's last one;
- * within 30 seconds of that one, it says how long to wait instead.
+ * is texted to the number. A new code replaces this browser's last one,
+ * never another browser's; within 30 seconds of that one, or past the
+ * limit for this IP, it says how long to wait instead.
  */
 export async function startLogin(phone: string): Promise<CodeResult> {
   if (!isSessionConfigured() || !process.env.MSGBUBBLES_PHONE_NUMBER) {
@@ -49,15 +56,19 @@ export async function startLogin(phone: string): Promise<CodeResult> {
   }
 
   const cookieStore = await cookies();
+  const client = clientKey(await headers());
   let opened;
   try {
-    opened = await openChallenge(cookieStore.get(LOGIN_COOKIE)?.value, e164);
+    opened = await openChallenge(cookieStore.get(LOGIN_COOKIE)?.value, e164, client);
   } catch (error) {
     console.error("Opening a login challenge failed", error);
     return { ok: false, error: "Couldn't get a login code. Try again in a minute." };
   }
   if ("busy" in opened) return { ok: false, error: BUSY_ERROR };
   if ("waitSeconds" in opened) return { ok: false, error: waitError(opened.waitSeconds) };
+  if ("ipWaitMinutes" in opened) {
+    return { ok: false, error: ipLimitError(opened.ipWaitMinutes) };
+  }
 
   cookieStore.set(LOGIN_COOKIE, opened.token, {
     httpOnly: true,
