@@ -23,6 +23,8 @@ export type NewInboundText = {
   from: string;
   body: string | null;
   isGroup: boolean;
+  /** Whether it came with attachments (a photo, say), with or without text. */
+  hasAttachments: boolean;
 };
 
 // The fields of msgbubbles' message.received event this app keeps. Events
@@ -95,6 +97,7 @@ export async function saveInboundText(
     from: payload.from,
     body: payload.text ?? null,
     isGroup: payload.is_group ?? false,
+    hasAttachments: payload.has_attachments === true,
   };
 }
 

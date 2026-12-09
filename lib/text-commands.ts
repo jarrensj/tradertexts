@@ -6,6 +6,7 @@ import { answerLoginCodeCommand } from "./login-challenges";
 import { isOptedOutError } from "./msgbubbles";
 import { answerOptOutCommand } from "./opt-out-commands";
 import { isOptedOut } from "./opt-outs";
+import { answerScreenshotCommand } from "./position-screenshots";
 import { answerAlertCommand, answerListAlertsCommand } from "./price-alerts";
 import { answerPriceCommand } from "./price-commands";
 import { answerTokenCommand } from "./token-commands";
@@ -23,7 +24,9 @@ import { answerShowWatchlistCommand, answerWatchlistCommand } from "./watchlists
  * two of them (a watchlist can't be named after another command), so the
  * order doesn't decide which one answers; login codes go early anyway, so
  * nothing added later can swallow one. Showing a watchlist goes last because
- * it's the only one that needs a database query to tell.
+ * it's the only one that needs a database query to tell. A text with an
+ * image attached is read as a position screenshot ahead of the commands its
+ * words might be, since the image is what it was sent for.
  *
  * Someone who opted out gets only HELP answered and START acted on, and can
  * still log in on the website with a code; its reply reminds them their
@@ -44,6 +47,7 @@ export async function answerTextCommand(text: NewInboundText): Promise<void> {
     // the work behind a reply that can't go out: price lookups, and saving
     // alerts or watchlists.
     if (await isOptedOut(text.from)) return;
+    if (await answerScreenshotCommand(text)) return;
     if (await answerAlertCommand(text)) return;
     if (await answerListAlertsCommand(text)) return;
     if (await answerWatchlistCommand(text)) return;

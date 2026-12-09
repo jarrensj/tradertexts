@@ -18,7 +18,7 @@ export function helpCommand(text: string | null): boolean {
 }
 
 /** "btc, eth or paxg": the coins' symbols, lowercase, as people text them. */
-function coinList(): string {
+export function coinList(): string {
   const symbols = knownCoins().map((coin) => coin.symbol.toLowerCase());
   return symbols.length > 1
     ? `${symbols.slice(0, -1).join(", ")} or ${symbols.at(-1)}`
@@ -33,6 +33,7 @@ export function helpReply(): string {
     "- A Robinhood Chain token address: its market cap and price",
     "- alert btc 50000: a text when BTC gets there",
     "- alerts: your pending alerts",
+    "- A screenshot of a position: an alert near its liquidation",
     "- watchlist crypto btc eth: save a watchlist",
     "- A watchlist's name: its prices",
     "- watchlists: your watchlists",

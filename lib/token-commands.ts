@@ -29,6 +29,11 @@ const STOCK_TOKENS = new Map<string, string>([
   ["tsla", "0x322F0929c4625eD5bAd873c95208D54E1c003b2d"], // Tesla
 ]);
 
+/** Whether a word is a stock token's ticker ("nvda"), in any case. */
+export function isStockTicker(word: string): boolean {
+  return STOCK_TOKENS.has(word.toLowerCase());
+}
+
 /**
  * The contract address a text asks about: the text itself if it's only an
  * address, or the stock token's if it's only a known ticker. A ticker is

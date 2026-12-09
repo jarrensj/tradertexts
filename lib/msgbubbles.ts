@@ -188,6 +188,189 @@ async function postMessage(
   return { id: data.id, status: data.status };
 }
 
+// Images people text in. message.received only flags has_attachments: the
+// message object lists its attachments' ids, and each attachment's metadata
+// carries a signed url, good for about an hour, to download it from
+// (https://docs.msgbubbles.com/attachments).
+
+/** An attachment on a text someone sent, as GET /v1/attachments/:id describes it. */
+export type Attachment = {
+  id: string;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  url: string | null;
+};
+
+// How many of a text's attachments are looked at to find an image, and how
+// long each msgbubbles request, and the download, may take.
+const MAX_ATTACHMENTS_CHECKED = 3;
+const ATTACHMENT_TIMEOUT_MS = 10_000;
+
+/**
+ * The first image attached to a text this number received, or null if
+ * none of its first few attachments is an image. Throws if msgbubbles
+ * can't be asked.
+ */
+export async function findImageAttachment(messageId: string): Promise<Attachment | null> {
+  const body = await get(
+    `/messages/${encodeURIComponent(messageId)}`,
+    AbortSignal.timeout(ATTACHMENT_TIMEOUT_MS),
+  );
+  const { data } = JSON.parse(body) as { data?: { attachments?: unknown } };
+  // The docs say the message object lists attachment ids; take an id
+  // whether an entry is the id itself or an object carrying one.
+  const ids = (Array.isArray(data?.attachments) ? data.attachments : [])
+    .map((entry: unknown) =>
+      typeof entry === "string"
+        ? entry
+        : entry && typeof entry === "object" && typeof (entry as { id?: unknown }).id === "string"
+          ? (entry as { id: string }).id
+          : null,
+    )
+    .filter((id): id is string => id !== null)
+    .slice(0, MAX_ATTACHMENTS_CHECKED);
+
+  for (const id of ids) {
+    const attachment = await getAttachment(id);
+    if (attachment.mimeType?.startsWith("image/")) return attachment;
+  }
+  return null;
+}
+
+/** An attachment's metadata, with a freshly signed download url. */
+async function getAttachment(id: string): Promise<Attachment> {
+  const body = await get(
+    `/attachments/${encodeURIComponent(id)}`,
+    AbortSignal.timeout(ATTACHMENT_TIMEOUT_MS),
+  );
+  const { data } = JSON.parse(body) as { data?: Record<string, unknown> };
+  return {
+    id,
+    mimeType: typeof data?.mime_type === "string" ? data.mime_type.toLowerCase() : null,
+    sizeBytes:
+      typeof data?.size_bytes === "number" && Number.isFinite(data.size_bytes)
+        ? data.size_bytes
+        : null,
+    url: typeof data?.url === "string" ? data.url : null,
+  };
+}
+
+/** Why an attachment wasn't downloaded. */
+export class AttachmentDownloadError extends Error {
+  readonly reason: "too-large" | "not-an-image" | "refused" | "failed";
+
+  constructor(reason: AttachmentDownloadError["reason"], message: string) {
+    super(message);
+    this.name = "AttachmentDownloadError";
+    this.reason = reason;
+  }
+}
+
+// msgbubbles signs each download url, but its docs don't say which host
+// they're on ("https://…signed…"), so this allows msgbubbles.com and its
+// subdomains, plus any hostnames listed in MSGBUBBLES_ATTACHMENT_HOSTS
+// (comma-separated) for storage it signs urls on. A url anywhere else, over
+// plain http, or redirecting off these hosts is refused before it's
+// fetched, so nothing can point the server at another address.
+function isAttachmentHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (host === "msgbubbles.com" || host.endsWith(".msgbubbles.com")) return true;
+  return (process.env.MSGBUBBLES_ATTACHMENT_HOSTS ?? "")
+    .split(",")
+    .some((allowed) => allowed.trim().toLowerCase() === host);
+}
+
+const MAX_REDIRECTS = 3;
+
+/**
+ * Downloads an attachment from its signed url: https on an attachment host
+ * only, image content types only, at most `maxBytes`, within a timeout.
+ * Throws an AttachmentDownloadError otherwise.
+ */
+export async function downloadAttachment(
+  attachment: Attachment,
+  { maxBytes }: { maxBytes: number },
+): Promise<Buffer> {
+  if (attachment.sizeBytes !== null && attachment.sizeBytes > maxBytes) {
+    throw new AttachmentDownloadError("too-large", "The attachment is too large");
+  }
+  if (!attachment.url) {
+    throw new AttachmentDownloadError("failed", "The attachment has no download url");
+  }
+
+  const signal = AbortSignal.timeout(ATTACHMENT_TIMEOUT_MS);
+  let url = attachment.url;
+  for (let redirects = 0; ; redirects++) {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new AttachmentDownloadError("refused", "The attachment url isn't a url");
+    }
+    if (parsed.protocol !== "https:" || !isAttachmentHost(parsed.hostname)) {
+      // The host isn't personal, and seeing it is how to allow a new one.
+      console.warn(`Refused an attachment url on ${parsed.protocol}//${parsed.hostname}`);
+      throw new AttachmentDownloadError("refused", "The attachment url isn't on an attachment host");
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(parsed, { redirect: "manual", signal });
+    } catch (error) {
+      throw new AttachmentDownloadError("failed", `Downloading the attachment failed: ${error}`);
+    }
+    const location = response.headers.get("location");
+    if (response.status >= 300 && response.status < 400 && location) {
+      await response.body?.cancel();
+      if (redirects >= MAX_REDIRECTS) {
+        throw new AttachmentDownloadError("failed", "The attachment url redirected too often");
+      }
+      // Checked like the first url at the top of the loop.
+      url = new URL(location, parsed).toString();
+      continue;
+    }
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      throw new AttachmentDownloadError("failed", `Downloading the attachment got ${response.status}`);
+    }
+
+    const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (!type?.startsWith("image/")) {
+      await response.body.cancel();
+      throw new AttachmentDownloadError("not-an-image", "The attachment isn't an image");
+    }
+    const length = Number(response.headers.get("content-length"));
+    if (Number.isFinite(length) && length > maxBytes) {
+      await response.body.cancel();
+      throw new AttachmentDownloadError("too-large", "The attachment is too large");
+    }
+    return readAtMost(response.body, maxBytes);
+  }
+}
+
+/** A response body's bytes, refusing it once it's over `maxBytes`. */
+async function readAtMost(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new AttachmentDownloadError("too-large", "The attachment is too large");
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof AttachmentDownloadError) throw error;
+    throw new AttachmentDownloadError("failed", `Downloading the attachment failed: ${error}`);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** POSTs JSON to the msgbubbles API and returns the response body. */
 async function post(
   path: string,
@@ -207,7 +390,20 @@ async function post(
     body: JSON.stringify(json),
     signal,
   });
+  return responseBody(response);
+}
 
+/** GETs from the msgbubbles API and returns the response body. */
+async function get(path: string, signal?: AbortSignal): Promise<string> {
+  const response = await fetch(`${API_URL}${path}`, {
+    headers: { Authorization: `Bearer ${requireEnv("MSGBUBBLES_API_KEY")}` },
+    signal,
+  });
+  return responseBody(response);
+}
+
+/** A msgbubbles API response's body, or a MsgbubblesError if it failed. */
+async function responseBody(response: Response): Promise<string> {
   const body = await response.text();
   if (!response.ok) {
     const error = parseError(body);
