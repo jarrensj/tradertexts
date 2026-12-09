@@ -2,10 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { groupPage, type GroupPage } from "@/lib/groups";
+import { groupPage, MAX_MEMBERS, type GroupPage, type Person } from "@/lib/groups";
+import { getUsername } from "@/lib/profiles";
 import { getSessionHandle } from "@/lib/session";
 import { ActionForm } from "../action-form";
-import { deleteGroupAction } from "../actions";
+import {
+  deleteGroupAction,
+  inviteAction,
+  joinAction,
+  leaveAction,
+  manageAction,
+} from "../actions";
 import styles from "../groups.module.css";
 
 export const metadata: Metadata = {
@@ -34,6 +41,8 @@ export default function GroupRoute({ params }: PageProps<"/groups/[slug]">) {
   );
 }
 
+const ROLE_NAMES = { owner: "its owner", admin: "an admin", member: "a member" } as const;
+
 async function Group({ params }: { params: PageProps<"/groups/[slug]">["params"] }) {
   const slug = (await params).slug.toLowerCase();
   const valid = /^[a-z0-9_-]{1,20}$/.test(slug);
@@ -41,8 +50,9 @@ async function Group({ params }: { params: PageProps<"/groups/[slug]">["params"]
   if (!handle) redirect(valid ? `/login?from=/groups/${slug}` : "/login?from=/groups");
 
   let page: GroupPage | null = null;
+  let username: string | null = null;
   try {
-    if (valid) page = await groupPage(handle, slug);
+    if (valid) [page, username] = await Promise.all([groupPage(handle, slug), getUsername(handle)]);
   } catch (error) {
     console.error("Loading a group failed", error);
     return (
@@ -69,36 +79,226 @@ async function Group({ params }: { params: PageProps<"/groups/[slug]">["params"]
     );
   }
 
+  const { me } = page;
   return (
     <>
       <h1 className={styles.title}>{page.slug}</h1>
-      {page.owner ? (
-        <Owner slug={page.slug} />
+      {me.status === "active" ? (
+        <Inside page={page} role={me.role} />
+      ) : me.status === "invited" ? (
+        <>
+          <p className={styles.lede}>
+            {me.invitedBy ? `@${me.invitedBy} invited you` : "You're invited"} to
+            this group.
+          </p>
+          <ActionForm
+            wide
+            action={joinAction}
+            hidden={{ slug: page.slug }}
+            buttons={[{ intent: "accept", label: "Join", tone: "primary" }]}
+          />
+          <ActionForm
+            wide
+            action={leaveAction}
+            hidden={{ slug: page.slug }}
+            buttons={[{ intent: "decline", label: "Decline" }]}
+          />
+        </>
+      ) : me.status === "requested" ? (
+        <>
+          <p className={styles.lede}>
+            You asked to join. Its owner or an admin has to approve you.
+          </p>
+          <ActionForm
+            wide
+            action={leaveAction}
+            hidden={{ slug: page.slug }}
+            buttons={[{ intent: "withdraw", label: "Withdraw request" }]}
+          />
+        </>
       ) : (
-        <p className={styles.lede}>You&apos;re not in this group.</p>
+        <>
+          <p className={styles.lede}>You&apos;re not in this group.</p>
+          {username ? (
+            <ActionForm
+              wide
+              action={joinAction}
+              hidden={{ slug: page.slug }}
+              buttons={[{ intent: "join", label: "Ask to join", tone: "primary" }]}
+            />
+          ) : (
+            <p className={styles.note}>
+              To ask to join,{" "}
+              <Link href="/settings" className={styles.link}>
+                pick a username
+              </Link>{" "}
+              first.
+            </p>
+          )}
+        </>
       )}
     </>
   );
 }
 
-/** The page for the group's owner, and what they can do. */
-function Owner({ slug }: { slug: string }) {
+/** The page for someone in the group: its members, and what they can do. */
+function Inside({ page, role }: { page: GroupPage; role: Person["role"] }) {
+  const manager = role === "owner" || role === "admin";
+  const slug = page.slug;
   return (
     <>
-      <p className={styles.lede}>You&apos;re its owner.</p>
+      <p className={styles.lede}>
+        You&apos;re {ROLE_NAMES[role]}. Nobody here sees anyone&apos;s number,
+        only usernames.
+      </p>
+
+      <section className={styles.section} aria-labelledby="members">
+        <h2 id="members" className={styles.sectionTitle}>
+          Members · {page.members.length}
+        </h2>
+        <ul className={styles.list}>
+          {page.members.map((person) => (
+            <li key={person.id} className={styles.row}>
+              <span className={styles.who}>
+                <span className={styles.name}>@{person.username}</span>
+                {person.role !== "member" && <span className={styles.meta}>{person.role}</span>}
+              </span>
+              <MemberButtons slug={slug} person={person} viewer={role} />
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {manager && (
+        <>
+          {page.requests.length > 0 && (
+            <section className={styles.section} aria-labelledby="requests">
+              <h2 id="requests" className={styles.sectionTitle}>
+                Asking to join · {page.requests.length}
+              </h2>
+              <ul className={styles.list}>
+                {page.requests.map((person) => (
+                  <li key={person.id} className={styles.row}>
+                    <span className={styles.name}>@{person.username}</span>
+                    <ActionForm
+                      action={manageAction}
+                      hidden={{ slug, member: person.id }}
+                      buttons={[
+                        { intent: "approve", label: "Approve", tone: "primary" },
+                        { intent: "decline", label: "Decline" },
+                      ]}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className={styles.section} aria-labelledby="invite">
+            <h2 id="invite" className={styles.sectionTitle}>
+              Invite someone
+            </h2>
+            <ActionForm
+              wide
+              action={inviteAction}
+              hidden={{ slug }}
+              field={{
+                name: "username",
+                label: "Their username",
+                prefix: "@",
+                hint: `They see the invite on their Groups page, and join from there. Up to ${MAX_MEMBERS} people.`,
+              }}
+              buttons={[{ intent: "invite", label: "Invite", tone: "primary" }]}
+            />
+          </section>
+
+          {page.invites.length > 0 && (
+            <section className={styles.section} aria-labelledby="invited">
+              <h2 id="invited" className={styles.sectionTitle}>
+                Invited · {page.invites.length}
+              </h2>
+              <ul className={styles.list}>
+                {page.invites.map((person) => (
+                  <li key={person.id} className={styles.row}>
+                    <span className={styles.who}>
+                      <span className={styles.name}>@{person.username}</span>
+                      {person.invitedBy && (
+                        <span className={styles.meta}>by @{person.invitedBy}</span>
+                      )}
+                    </span>
+                    <ActionForm
+                      action={manageAction}
+                      hidden={{ slug, member: person.id }}
+                      buttons={[{ intent: "cancel-invite", label: "Cancel" }]}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
 
       <section className={`${styles.section} ${styles.endZone}`} aria-labelledby="end">
-        <h2 id="end" className={styles.sectionTitle}>
-          Delete this group
-        </h2>
-        <p className={styles.note}>This can&apos;t be undone.</p>
-        <ActionForm
-          action={deleteGroupAction}
-          hidden={{ slug }}
-          field={{ name: "confirm", label: `Type ${slug} to confirm` }}
-          buttons={[{ intent: "delete", label: "Delete group", tone: "danger" }]}
-        />
+        {role === "owner" ? (
+          <>
+            <h2 id="end" className={styles.sectionTitle}>
+              Delete this group
+            </h2>
+            <p className={styles.note}>
+              Everyone in it is removed, and nobody is told. This can&apos;t
+              be undone.
+            </p>
+            <ActionForm
+              wide
+              action={deleteGroupAction}
+              hidden={{ slug }}
+              field={{ name: "confirm", label: `Type ${slug} to confirm` }}
+              buttons={[{ intent: "delete", label: "Delete group", tone: "danger" }]}
+            />
+          </>
+        ) : (
+          <>
+            <h2 id="end" className={styles.sectionTitle}>
+              Leave this group
+            </h2>
+            <ActionForm
+              wide
+              action={leaveAction}
+              hidden={{ slug }}
+              buttons={[{ intent: "leave", label: "Leave group", tone: "danger" }]}
+            />
+          </>
+        )}
       </section>
     </>
   );
+}
+
+/**
+ * What the viewer can do to one member: the owner changes admins and
+ * members and removes them; admins remove members. Nobody acts on
+ * themselves or the owner here. The server checks all of this again.
+ */
+function MemberButtons({
+  slug,
+  person,
+  viewer,
+}: {
+  slug: string;
+  person: Person;
+  viewer: Person["role"];
+}) {
+  if (person.role === "owner" || viewer === "member") return null;
+  if (viewer === "admin" && person.role !== "member") return null;
+  const buttons =
+    viewer === "owner"
+      ? [
+          person.role === "admin"
+            ? { intent: "make-member", label: "Make member" }
+            : { intent: "make-admin", label: "Make admin" },
+          { intent: "remove", label: "Remove", tone: "danger" as const },
+        ]
+      : [{ intent: "remove", label: "Remove", tone: "danger" as const }];
+  return <ActionForm action={manageAction} hidden={{ slug, member: person.id }} buttons={buttons} />;
 }

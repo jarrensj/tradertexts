@@ -1,5 +1,5 @@
 /* /groups and each group's page: the same night-sea look and centered
-   column as /login and /settings, with a list of groups. */
+   column as /login and /settings, with lists of groups and people. */
 
 .page {
   --ios-blue: #0a84ff;
@@ -56,7 +56,11 @@
 .link:focus-visible,
 .groupLink:focus-visible,
 .cta:focus-visible,
-.danger:focus-visible {
+.secondary:focus-visible,
+.danger:focus-visible,
+.small:focus-visible,
+.smallPlain:focus-visible,
+.smallDanger:focus-visible {
   outline: 2px solid var(--ios-blue);
   outline-offset: 3px;
 }
@@ -100,7 +104,7 @@
   text-underline-offset: 3px;
 }
 
-/* One part of a page: groups, a form. */
+/* One part of a page: invites, groups, members, a form. */
 .section {
   display: flex;
   flex-direction: column;
@@ -126,6 +130,19 @@
   overflow: hidden;
 }
 
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 16px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
 /* A row that's a link to a group's page. */
 .groupLink {
   display: flex;
@@ -140,8 +157,17 @@
   background: rgba(245, 245, 247, 0.06);
 }
 
+.row + .row .groupLink,
 li + li > .groupLink {
   border-top: 1px solid var(--line);
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
 }
 
 .name {
@@ -149,6 +175,21 @@ li + li > .groupLink {
   font-size: 17px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.meta {
+  color: #8e8e93;
+  font-size: 14px;
+}
+
+.badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--ios-blue);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .empty {
@@ -159,6 +200,87 @@ li + li > .groupLink {
   color: #8e8e93;
   font-size: 15px;
   line-height: 1.45;
+}
+
+/* A row's buttons and what they said back. */
+.rowForm {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* Two forms side by side in one row, like Join and Decline. */
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.rowActions .rowForm {
+  margin-left: 0;
+}
+
+.rowButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rowForm .error,
+.rowForm .saved {
+  flex-basis: 100%;
+  font-size: 14px;
+  text-align: right;
+}
+
+.rowForm .saved:empty {
+  display: none;
+}
+
+.small,
+.smallPlain,
+.smallDanger {
+  min-width: 44px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+
+.small {
+  border: 0;
+  background: #f5f5f7;
+  color: #0f0f11;
+}
+
+.small:hover {
+  background: #ffffff;
+}
+
+.smallPlain {
+  border: 1px solid rgba(245, 245, 247, 0.3);
+  background: transparent;
+  color: #f5f5f7;
+}
+
+.smallDanger {
+  border: 1px solid rgba(255, 105, 97, 0.55);
+  background: transparent;
+  color: #ff6961;
+}
+
+.smallPlain:hover,
+.smallDanger:hover {
+  background: rgba(245, 245, 247, 0.08);
 }
 
 /* A whole form: a field, its hint, and big buttons. */
@@ -174,6 +296,21 @@ li + li > .groupLink {
   font-weight: 600;
 }
 
+.inputWrap {
+  position: relative;
+}
+
+.prefix {
+  position: absolute;
+  top: 50%;
+  left: 18px;
+  color: #8e8e93;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 20px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
 .input {
   width: 100%;
   height: 58px;
@@ -185,6 +322,10 @@ li + li > .groupLink {
   /* 16px or more, so phones don't zoom in on focus. */
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-size: 20px;
+}
+
+.prefixed {
+  padding-left: 40px;
 }
 
 .input:focus {
@@ -231,6 +372,7 @@ li + li > .groupLink {
 }
 
 .cta,
+.secondary,
 .danger {
   display: flex;
   align-items: center;
@@ -259,28 +401,43 @@ li + li > .groupLink {
   background: #ffffff;
 }
 
+.secondary {
+  border: 1px solid rgba(245, 245, 247, 0.3);
+  background: transparent;
+  color: #f5f5f7;
+}
+
 .danger {
   border: 1px solid rgba(255, 105, 97, 0.55);
   background: transparent;
   color: #ff6961;
 }
 
+.secondary:hover,
 .danger:hover {
   background: rgba(245, 245, 247, 0.08);
 }
 
 .cta:active,
-.danger:active {
+.secondary:active,
+.danger:active,
+.small:active,
+.smallPlain:active,
+.smallDanger:active {
   transform: scale(0.98);
 }
 
 .cta:disabled,
-.danger:disabled {
+.secondary:disabled,
+.danger:disabled,
+.small:disabled,
+.smallPlain:disabled,
+.smallDanger:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
-/* Deleting, set apart from the rest. */
+/* Leaving or deleting, set apart from the rest. */
 .endZone {
   margin-top: 18px;
   padding-top: 24px;

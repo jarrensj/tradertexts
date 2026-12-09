@@ -7,7 +7,7 @@ import { myGroups, type MyGroups } from "@/lib/groups";
 import { getUsername } from "@/lib/profiles";
 import { getSessionHandle } from "@/lib/session";
 import { ActionForm } from "./action-form";
-import { createGroupAction } from "./actions";
+import { createGroupAction, joinAction, leaveAction } from "./actions";
 import styles from "./groups.module.css";
 
 export const metadata: Metadata = {
@@ -52,7 +52,7 @@ async function Groups() {
       </p>
     );
   }
-  const { groups } = mine;
+  const { groups, invites, requests } = mine;
 
   return (
     <>
@@ -61,43 +61,119 @@ async function Groups() {
         other&apos;s usernames, never numbers.
       </p>
 
+      {invites.length > 0 && (
+        <section className={styles.section} aria-labelledby="invites">
+          <h2 id="invites" className={styles.sectionTitle}>
+            Invites
+          </h2>
+          <ul className={styles.list}>
+            {invites.map(({ slug, invitedBy }) => (
+              <li key={slug} className={styles.row}>
+                <div className={styles.who}>
+                  <span className={styles.name}>{slug}</span>
+                  {invitedBy && <span className={styles.meta}>from @{invitedBy}</span>}
+                </div>
+                <div className={styles.rowActions}>
+                  <ActionForm
+                    action={joinAction}
+                    hidden={{ slug }}
+                    buttons={[{ intent: "accept", label: "Join", tone: "primary" }]}
+                  />
+                  <ActionForm
+                    action={leaveAction}
+                    hidden={{ slug }}
+                    buttons={[{ intent: "decline", label: "Decline" }]}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className={styles.section} aria-labelledby="yours">
         <h2 id="yours" className={styles.sectionTitle}>
           Your groups
         </h2>
         {groups.length > 0 ? (
           <ul className={styles.list}>
-            {groups.map(({ slug }) => (
+            {groups.map(({ slug, role, requests: waiting }) => (
               <li key={slug}>
                 <Link href={`/groups/${slug}`} className={styles.groupLink}>
-                  <span className={styles.name}>{slug}</span>
+                  <span className={styles.who}>
+                    <span className={styles.name}>{slug}</span>
+                    {role !== "member" && <span className={styles.meta}>{role}</span>}
+                  </span>
+                  {waiting > 0 && (
+                    <span className={styles.badge}>
+                      {waiting === 1 ? "1 request" : `${waiting} requests`}
+                    </span>
+                  )}
                 </Link>
               </li>
             ))}
           </ul>
         ) : (
-          <p className={styles.empty}>You don&apos;t have any groups yet.</p>
+          <p className={styles.empty}>You&apos;re not in any groups yet.</p>
         )}
       </section>
 
-      {username ? (
-        <section className={styles.section} aria-labelledby="create">
-          <h2 id="create" className={styles.sectionTitle}>
-            Make a group
+      {requests.length > 0 && (
+        <section className={styles.section} aria-labelledby="requests">
+          <h2 id="requests" className={styles.sectionTitle}>
+            Waiting for approval
           </h2>
-          <ActionForm
-            action={createGroupAction}
-            field={{
-              name: "slug",
-              label: "Group name",
-              hint: `One word, up to ${MAX_SLUG_LENGTH} letters, numbers, - or _, like “degens”. Not a coin or a command. It can't change later.`,
-            }}
-            buttons={[{ intent: "create", label: "Make group", tone: "primary" }]}
-          />
+          <ul className={styles.list}>
+            {requests.map(({ slug }) => (
+              <li key={slug} className={styles.row}>
+                <span className={styles.name}>{slug}</span>
+                <ActionForm
+                  action={leaveAction}
+                  hidden={{ slug }}
+                  buttons={[{ intent: "withdraw", label: "Withdraw" }]}
+                />
+              </li>
+            ))}
+          </ul>
         </section>
+      )}
+
+      {username ? (
+        <>
+          <section className={styles.section} aria-labelledby="create">
+            <h2 id="create" className={styles.sectionTitle}>
+              Make a group
+            </h2>
+            <ActionForm
+              wide
+              action={createGroupAction}
+              field={{
+                name: "slug",
+                label: "Group name",
+                hint: `One word, up to ${MAX_SLUG_LENGTH} letters, numbers, - or _, like “degens”. Not a coin or a command. It can't change later.`,
+              }}
+              buttons={[{ intent: "create", label: "Make group", tone: "primary" }]}
+            />
+          </section>
+          <section className={styles.section} aria-labelledby="join">
+            <h2 id="join" className={styles.sectionTitle}>
+              Join a group
+            </h2>
+            <ActionForm
+              wide
+              action={joinAction}
+              field={{
+                name: "slug",
+                label: "Group name",
+                hint: "If it invited you, you're in. If not, its owner or an admin has to approve you.",
+              }}
+              buttons={[{ intent: "join", label: "Ask to join" }]}
+            />
+          </section>
+        </>
       ) : (
         <p className={styles.note}>
-          To make a group,{" "}
+          To make or join a group,{" "}
           <Link href="/settings" className={styles.link}>
             pick a username
           </Link>{" "}
