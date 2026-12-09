@@ -34,6 +34,13 @@ const MAX_OPEN_CHALLENGES = 500;
 const REQUEST_COOLDOWN_MS = 30 * 1000;
 /** Tries at a code no open challenge already has. */
 const CODE_ATTEMPTS = 5;
+/**
+ * How long after a code was asked for a number a bare 6-digit text from it
+ * still reads as a login code: the code's lifetime, then a claim window
+ * more, so a code texted in late still hears it expired. That's as long as
+ * cleanup keeps the challenge. Past that, it's just a number.
+ */
+const LOGIN_EXPECTED_MS = CODE_TTL_MS + CLAIM_WINDOW_MS;
 
 /** The cookie holding this browser's login token. */
 export const LOGIN_COOKIE = "trader-texts-login";
@@ -278,18 +285,42 @@ export async function verifyLoginCode(
   return data.length > 0;
 }
 
+/**
+ * Whether `handle` (the sender) asked for a login code lately (see
+ * LOGIN_EXPECTED_MS), whatever became of it.
+ */
+async function loginExpected(handle: string, now = Date.now()): Promise<boolean> {
+  const { data, error } = await getDb()
+    .from("login_challenges")
+    .select("id")
+    .eq("phone", handle)
+    .gt("created_at", new Date(now - LOGIN_EXPECTED_MS).toISOString())
+    .limit(1);
+  if (error) throw new Error(`Looking up recent login codes failed: ${error.message}`);
+  return data.length > 0;
+}
+
 // "482913", "login 482913" or "log in 482913". The whole text must be the
 // command: case, extra spaces and end punctuation are ignored.
-const LOGIN_CODE_PATTERN = /^(?:log ?in )?(\d{6})$/;
+const LOGIN_CODE_PATTERN = /^(log ?in )?(\d{6})$/;
 
-/** The login code a text sends in, if it's a login-code command. */
-export function loginCodeCommand(text: string | null): string | null {
+/** A login code a text sends in, and whether it's the code alone. */
+export type LoginCodeCommand = { code: string; bare: boolean };
+
+/**
+ * The login code a text sends in, if it reads as a login-code command. A
+ * bare code is only answered while its sender is logging in (see
+ * answerLoginCodeCommand), but it's parsed the same either way, so a
+ * watchlist can never be named like one.
+ */
+export function loginCodeCommand(text: string | null): LoginCodeCommand | null {
   const normalized = (text ?? "")
     .trim()
     .toLowerCase()
     .replace(/\s+/g, " ")
     .replace(/[.!?]+$/, "");
-  return LOGIN_CODE_PATTERN.exec(normalized)?.[1] ?? null;
+  const match = LOGIN_CODE_PATTERN.exec(normalized);
+  return match ? { code: match[2], bare: !match[1] } : null;
 }
 
 export const LOGGED_IN_REPLY =
@@ -316,13 +347,19 @@ export function invalidCodeReply(): string {
 
 /**
  * Logs in the browser showing the code if a newly received text is one, and
- * tells the sender either way. Returns whether it was a login code.
+ * tells the sender either way. A bare code that logs nothing in is only
+ * answered if its sender asked for a code lately; otherwise it's just a
+ * number, and isn't a login code. "login 482913" is always answered.
+ * Returns whether it was a login code.
  */
 export async function answerLoginCodeCommand(text: NewInboundText): Promise<boolean> {
-  const code = loginCodeCommand(text.body);
-  if (!code) return false;
+  const command = loginCodeCommand(text.body);
+  if (!command) return false;
 
-  const verified = await verifyLoginCode(code, text.from);
+  const verified = await verifyLoginCode(command.code, text.from);
+  // Only a code that didn't log in takes this lookup: one that did had a
+  // challenge for its sender.
+  if (!verified && command.bare && !(await loginExpected(text.from))) return false;
   // A login is confirmed even to someone whose texts are off: they just asked
   // for it, and the reply reminds them their texts are off. A refused code
   // isn't, so the opt-out guard stops that reply.

@@ -14,16 +14,19 @@ import { answerShowWatchlistCommand, answerWatchlistCommand } from "./watchlists
 /**
  * Runs the command a newly received text asks for, if any: opting out or
  * back in ("stop", "start"), a code from the website's login page
- * ("482913"), the list of commands ("help"), setting a price alert ("alert
- * btc 50000"), listing your pending alerts ("alerts"), saving, listing or
- * deleting watchlists ("watchlist tech btc eth", "watchlists", "delete
- * watchlist tech"), a Robinhood Chain token's market cap (a contract
- * address), a price lookup ("btc"), or showing one of your watchlists (its
- * name, "tech"). Each command matches only a whole text and no text matches
- * two of them (a watchlist can't be named after another command), so the
- * order doesn't decide which one answers; login codes go early anyway, so
- * nothing added later can swallow one. Showing a watchlist goes last because
- * it's the only one that needs a database query to tell.
+ * ("login 482913", or "482913" while the sender is logging in), the list of
+ * commands ("help"), setting a price alert ("alert btc 50000"), listing your
+ * pending alerts ("alerts"), saving, listing or deleting watchlists
+ * ("watchlist tech btc eth", "watchlists", "delete watchlist tech"), a
+ * Robinhood Chain token's market cap (a contract address), a price lookup
+ * ("btc"), or showing one of your watchlists (its name, "tech"). Each
+ * command matches only a whole text and no text matches two of them (a
+ * watchlist can't be named after another command), so the order doesn't
+ * decide which one answers; login codes go early anyway, so nothing added
+ * later can swallow one. A bare code from someone who isn't logging in
+ * matches nothing and gets no reply. Showing a watchlist goes last because
+ * a database query tells whether it's one; a bare code needs one too, but
+ * only to tell whether to answer it.
  *
  * Someone who opted out gets only HELP answered and START acted on, and can
  * still log in on the website with a code; its reply reminds them their
