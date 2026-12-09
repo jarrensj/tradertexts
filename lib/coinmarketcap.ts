@@ -59,6 +59,28 @@ export async function getUsdPrice(coin: Coin): Promise<number> {
  * however many coins are asked for. Throws unless every coin has a price.
  */
 export async function getUsdPrices(coins: Coin[]): Promise<Map<number, number>> {
+  const quotes = await getUsdQuotes(coins);
+  return new Map([...quotes].map(([id, quote]) => [id, quote.price]));
+}
+
+/** A period CoinMarketCap reports price changes over. */
+export type ChangePeriod = "24h" | "30d";
+
+/**
+ * Price changes by period, in percent as CoinMarketCap reports them (2.3
+ * means +2.3%). A period it didn't report is left out.
+ */
+export type PercentChanges = Partial<Record<ChangePeriod, number>>;
+
+/** A coin's latest USD price and its recent changes. */
+export type UsdQuote = { price: number; percentChanges: PercentChanges };
+
+/**
+ * The latest USD quote of each coin, by id: the same single request (and
+ * credit) as getUsdPrices, with the 24-hour and 30-day changes the response
+ * already carries. Throws unless every coin has a price.
+ */
+export async function getUsdQuotes(coins: Coin[]): Promise<Map<number, UsdQuote>> {
   const apiKey = process.env.COINMARKETCAP_API_KEY;
   if (!apiKey) throw new Error("COINMARKETCAP_API_KEY is not set");
   const ids = [...new Set(coins.map((coin) => coin.id))];
@@ -70,19 +92,54 @@ export async function getUsdPrices(coins: Coin[]): Promise<Map<number, number>> 
   // Responses carry { status: { error_code, error_message }, data: { [id]: … } }.
   const body = (await response.json()) as {
     status?: { error_code?: number; error_message?: string | null };
-    data?: Record<string, { quote?: { USD?: { price?: number } } }>;
+    data?: Record<
+      string,
+      {
+        quote?: {
+          USD?: {
+            price?: number;
+            percent_change_24h?: number | null;
+            percent_change_30d?: number | null;
+          };
+        };
+      }
+    >;
   };
-  const prices = new Map<number, number>();
+  const quotes = new Map<number, UsdQuote>();
   for (const id of ids) {
-    const price = body.data?.[id]?.quote?.USD?.price;
-    if (typeof price === "number") prices.set(id, price);
+    const usd = body.data?.[id]?.quote?.USD;
+    if (typeof usd?.price !== "number") continue;
+    quotes.set(id, {
+      price: usd.price,
+      percentChanges: percentChanges({
+        "24h": usd.percent_change_24h,
+        "30d": usd.percent_change_30d,
+      }),
+    });
   }
-  if (!response.ok || body.status?.error_code || prices.size !== ids.length) {
+  if (!response.ok || body.status?.error_code || quotes.size !== ids.length) {
     throw new Error(
       `CoinMarketCap quote for ${ids.join(",")} failed (${response.status}): ${body.status?.error_message ?? "missing prices"}`,
     );
   }
-  return prices;
+  return quotes;
+}
+
+/** The changes that are real numbers; null, missing or junk ones are left out. */
+function percentChanges(
+  values: Record<ChangePeriod, number | string | null | undefined>,
+): PercentChanges {
+  const changes: PercentChanges = {};
+  for (const [period, value] of Object.entries(values) as [ChangePeriod, unknown][]) {
+    const number =
+      typeof value === "number"
+        ? value
+        : typeof value === "string" && value.trim()
+          ? Number(value)
+          : NaN;
+    if (Number.isFinite(number)) changes[period] = number;
+  }
+  return changes;
 }
 
 /** A DEX-traded token's market data. Numbers are USD; null when unknown. */
@@ -91,6 +148,8 @@ export type DexToken = {
   symbol: string;
   priceUsd: number | null;
   marketCapUsd: number | null;
+  /** Price changes CoinMarketCap reported for the token, if any. */
+  percentChanges?: PercentChanges;
 };
 
 /**
@@ -110,12 +169,19 @@ export async function getDexToken(
   const response = await fetch(`${API_URL}/v1/dex/token?${params}`, {
     headers: { "X-CMC_PRO_API_KEY": apiKey, Accept: "application/json" },
   });
-  // { status: { error_code: "0", ... }, data: { n, sym, p, mcap, ... } },
+  // { status: { error_code: "0", ... }, data: { n, sym, p, mcap, sts, ... } },
   // with an empty data object for addresses it doesn't know. Numbers are
-  // strings.
+  // strings. sts holds stats by period ("tp": "1h", "24h", "7d", ...), each
+  // with "pc", the price change in percent (5.23 means +5.23%).
   const body = (await response.json()) as {
     status?: { error_code?: string | number; error_message?: string | null };
-    data?: { n?: string; sym?: string; p?: string; mcap?: string };
+    data?: {
+      n?: string;
+      sym?: string;
+      p?: string;
+      mcap?: string;
+      sts?: { tp?: string; pc?: number | string | null }[];
+    };
   };
   if (!response.ok || Number(body.status?.error_code ?? 0) !== 0) {
     throw new Error(
@@ -129,6 +195,11 @@ export async function getDexToken(
     symbol: data.sym,
     priceUsd: positiveNumber(data.p),
     marketCapUsd: positiveNumber(data.mcap),
+    // Its docs list 1h, 24h and 7d stats; a 30d one is used if it's there.
+    percentChanges: percentChanges({
+      "24h": data.sts?.find((stat) => stat.tp === "24h")?.pc,
+      "30d": data.sts?.find((stat) => stat.tp === "30d")?.pc,
+    }),
   };
 }
 

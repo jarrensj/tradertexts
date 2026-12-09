@@ -1,12 +1,19 @@
 import "server-only";
 
-import { getDexToken, getUsdPrices, type Coin } from "./coinmarketcap";
+import {
+  getDexToken,
+  getUsdQuotes,
+  type ChangePeriod,
+  type Coin,
+  type PercentChanges,
+} from "./coinmarketcap";
 import { helpCommand } from "./help-command";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation, replyWhileTyping } from "./msgbubbles";
 import { priceCommand, priceText } from "./price-commands";
 import { getDb } from "./supabase";
 import { shortAddress, tokenCommand, tokenText } from "./token-commands";
+import { getChangeFormat, setChangeFormat, type ChangeFormat } from "./user-settings";
 
 /**
  * Items one watchlist can hold. Showing a list costs a CoinMarketCap credit
@@ -34,6 +41,7 @@ const RESERVED_NAMES = new Set([
   "stop",
   "start",
   "cancel",
+  "format", // "watchlist format both" sets how changes show
 ]);
 
 /**
@@ -104,8 +112,10 @@ function orList(words: string[]): string {
 
 // "watchlist tech btc eth", "create watchlist crypto: btc, eth": an
 // optional "create", "new" or "save", "watchlist", the name, an optional
-// colon, and the items, split by spaces and/or commas.
-const SAVE_PATTERN = /^(?:(?:create|new|save) )?watchlist ([^\s:]+)(?: ?: ?| )(.+)$/i;
+// colon, and the items, split by spaces and/or commas. "watchlist format
+// ..." is the format command instead.
+const SAVE_PATTERN =
+  /^(?:(?:create|new|save) )?watchlist (?!format(?:[\s:]|$))([^\s:]+)(?: ?: ?| )(.+)$/i;
 
 /** A watchlist someone asked to save, before it's checked. */
 export type WatchlistRequest = { name: string; items: string[] };
@@ -213,6 +223,11 @@ export function deleteWatchlistCommand(text: string | null): string | null {
  * asks to. Returns whether it was one of those commands.
  */
 export async function answerWatchlistCommand(text: NewInboundText): Promise<boolean> {
+  const format = formatCommand(text.body);
+  if (format) {
+    await answerFormatCommand(text, format.word);
+    return true;
+  }
   const save = saveWatchlistCommand(text.body);
   if (save) {
     await saveWatchlist(text, save);
@@ -335,17 +350,22 @@ export function showWatchlistCommand(text: string | null): string | null {
  * like a single lookup. Items are resolved again, so parser changes apply
  * to saved lists. All coin prices come from one CoinMarketCap request and
  * tokens are looked up at the same time; an item that fails gets a
- * "couldn't get" line and the rest still show.
+ * "couldn't get" line and the rest still show. With `change`, each line
+ * also gets the item's change over that period, in that format.
  */
-export async function watchlistReply(name: string, items: string[]): Promise<string> {
+export async function watchlistReply(
+  name: string,
+  items: string[],
+  change?: ChangeView,
+): Promise<string> {
   const entries = items.map((item) => ({ item, resolved: resolveItem(item) }));
   const coins = entries.flatMap(({ resolved }) =>
     resolved && "coin" in resolved ? [resolved.coin] : [],
   );
-  const prices =
+  const quotes =
     coins.length === 0
       ? Promise.resolve(null)
-      : getUsdPrices(coins).catch((error) => {
+      : getUsdQuotes(coins).catch((error) => {
           console.error("Fetching watchlist coin prices failed", error);
           return null;
         });
@@ -353,22 +373,25 @@ export async function watchlistReply(name: string, items: string[]): Promise<str
   const lines = await Promise.all(
     entries.map(async ({ item, resolved }) => {
       if (!resolved) return `Couldn't get ${item}.`;
-      if ("address" in resolved) return tokenLine(resolved.address, resolved.label);
+      if ("address" in resolved) return tokenLine(resolved.address, resolved.label, change);
       const { coin } = resolved;
-      const price = (await prices)?.get(coin.id);
-      return price === undefined
+      const quote = (await quotes)?.get(coin.id);
+      return quote === undefined
         ? `Couldn't get the ${coin.name} (${coin.symbol}) price right now.`
-        : priceText(coin, price);
+        : priceText(coin, quote.price) + changeSuffix(quote.price, quote.percentChanges, change);
     }),
   );
-  return [`${name}:`, ...lines].join("\n");
+  const header = change ? `${name} (${PERIOD_HEADERS[change.period]}):` : `${name}:`;
+  return [header, ...lines].join("\n");
 }
 
 /** A token's line in a watchlist, worded like a single token lookup. */
-async function tokenLine(address: string, label: string): Promise<string> {
+async function tokenLine(address: string, label: string, change?: ChangeView): Promise<string> {
   try {
     const token = await getDexToken("robinhood", address);
-    return token ? tokenText(token) : `No market data for ${label} on Robinhood Chain.`;
+    return token
+      ? tokenText(token, changeSuffix(token.priceUsd, token.percentChanges ?? {}, change))
+      : `No market data for ${label} on Robinhood Chain.`;
   } catch (error) {
     console.error(`CoinMarketCap lookup of watchlist token ${address} failed`, error);
     return `Couldn't get ${label} right now.`;
@@ -381,8 +404,9 @@ async function tokenLine(address: string, label: string): Promise<string> {
  * them up. Only the sender's own lists match. Returns whether it was one.
  */
 export async function answerShowWatchlistCommand(text: NewInboundText): Promise<boolean> {
-  const name = showWatchlistCommand(text.body);
-  if (!name) return false;
+  const view = watchlistViewCommand(text.body);
+  if (!view) return false;
+  const { name, period } = view;
 
   const { data, error } = await getDb()
     .from("watchlists")
@@ -396,9 +420,186 @@ export async function answerShowWatchlistCommand(text: NewInboundText): Promise<
 
   await replyWhileTyping({
     conversationId: text.conversationId,
-    compose: () => watchlistReply(name, items),
+    compose: async () =>
+      watchlistReply(
+        name,
+        items,
+        period ? { period, format: await changeFormatOrDefault(text.from) } : undefined,
+      ),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `watchlist-show-${text.messageId}`,
   });
   return true;
+}
+
+/** The sender's change format; percent if their settings can't be read. */
+async function changeFormatOrDefault(handle: string): Promise<ChangeFormat> {
+  try {
+    return await getChangeFormat(handle);
+  } catch (error) {
+    console.error("Loading the change format failed; showing percent", error);
+    return "percent";
+  }
+}
+
+// Asking for a watchlist with its changes: the name, then a period. "tech
+// day" (also "24h", "today", "1d") for the last 24 hours, and "tech month"
+// (also "30d", "1m") for the last 30 days. A name is one word, so these
+// can't be a name, and the first word still has to be a name that isn't a
+// command, so "btc day" or "alerts today" never match.
+const PERIOD_WORDS = new Map<string, ChangePeriod>([
+  ["day", "24h"],
+  ["24h", "24h"],
+  ["today", "24h"],
+  ["1d", "24h"],
+  ["month", "30d"],
+  ["30d", "30d"],
+  ["1m", "30d"],
+]);
+
+/** What a show reply's header calls each period: "tech (24h change):". */
+const PERIOD_HEADERS: Record<ChangePeriod, string> = {
+  "24h": "24h change",
+  "30d": "30-day change",
+};
+
+/** A watchlist someone asked to see, and the period of changes to add, if any. */
+export type WatchlistView = { name: string; period: ChangePeriod | null };
+
+/**
+ * The watchlist a text could ask to see: a possible name, optionally then a
+ * period. Whether the sender has that list takes a database query.
+ */
+export function watchlistViewCommand(text: string | null): WatchlistView | null {
+  const words = tidy(text).toLowerCase().split(" ");
+  if (words.length > 2) return null;
+  const period = words.length === 2 ? PERIOD_WORDS.get(words[1]) : undefined;
+  if (words.length === 2 && !period) return null;
+  const name = showWatchlistCommand(words[0]);
+  return name ? { name, period: period ?? null } : null;
+}
+
+/** Which changes a show reply adds: the period, and the sender's format. */
+type ChangeView = { period: ChangePeriod; format: ChangeFormat };
+
+/** "+2.3%" or "-1.05%". */
+const PERCENT = new Intl.NumberFormat("en-US", {
+  style: "percent",
+  signDisplay: "exceptZero",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 2,
+});
+
+/** A dollar change: cents from $1 up ("+$2,050.12"), four significant digits below. */
+function formatDollarChange(usd: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    signDisplay: "exceptZero",
+    ...(Math.abs(usd) >= 1
+      ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+      : { maximumSignificantDigits: 4 }),
+  }).format(usd);
+}
+
+/**
+ * An item's change over a period in a format: "+2.3%", "+$2,050.12" or
+ * "+$2,050.12 (+2.3%)". The dollar change is what the percent means at
+ * today's price: price − price / (1 + percent / 100). Null when CoinMarketCap
+ * didn't report a change for the period; nothing is made up. Without a
+ * price there's no dollar change, so the percent shows instead.
+ */
+export function changeText(
+  price: number | null,
+  percent: number | undefined,
+  format: ChangeFormat,
+): string | null {
+  if (percent === undefined) return null;
+  const pct = PERCENT.format(percent / 100);
+  const dollars = price === null ? NaN : price - price / (1 + percent / 100);
+  if (format === "percent" || !Number.isFinite(dollars)) return pct;
+  const usd = formatDollarChange(dollars);
+  return format === "dollars" ? usd : `${usd} (${pct})`;
+}
+
+/** ", +2.3%" to add to an item's line, or "" with no change to show. */
+function changeSuffix(
+  price: number | null,
+  changes: PercentChanges,
+  view: ChangeView | undefined,
+): string {
+  const text = view ? changeText(price, changes[view.period], view.format) : null;
+  return text ? `, ${text}` : "";
+}
+
+// "watchlist format percent", "watchlist format dollars", "watchlist format
+// both" pick how changes show; "watchlist format" alone says which is set.
+const FORMAT_PATTERN = /^watchlist format:?(?: (.+))?$/;
+
+/** What people can call each format. */
+const FORMAT_WORDS = new Map<string, ChangeFormat>([
+  ["percent", "percent"],
+  ["percentage", "percent"],
+  ["pct", "percent"],
+  ["%", "percent"],
+  ["dollars", "dollars"],
+  ["dollar", "dollars"],
+  ["usd", "dollars"],
+  ["$", "dollars"],
+  ["both", "both"],
+]);
+
+/** How replies describe each format, and an example of it. */
+const FORMATS: Record<ChangeFormat, { name: string; example: string }> = {
+  percent: { name: "as a percent", example: "+2.3%" },
+  dollars: { name: "in dollars", example: "+$2,050.12" },
+  both: { name: "in dollars and percent", example: "+$2,050.12 (+2.3%)" },
+};
+
+/**
+ * A format command: the word after "watchlist format", or null when there
+ * isn't one. Null overall when the text isn't a format command.
+ */
+export function formatCommand(text: string | null): { word: string | null } | null {
+  const match = FORMAT_PATTERN.exec(tidy(text).toLowerCase());
+  return match ? { word: match[1] ?? null } : null;
+}
+
+/** The format a format command's word names, if any. */
+export function formatNamed(word: string): ChangeFormat | null {
+  return FORMAT_WORDS.get(word) ?? null;
+}
+
+/**
+ * Saves the sender's change format and confirms it, or says which one is
+ * set when no format is given.
+ */
+async function answerFormatCommand(text: NewInboundText, word: string | null) {
+  const reply = (body: string) =>
+    replyInConversation({
+      conversationId: text.conversationId,
+      text: body,
+      // One reply per inbound text, even if this runs twice.
+      idempotencyKey: `watchlist-format-${text.messageId}`,
+    });
+
+  if (word === null) {
+    const current = await getChangeFormat(text.from);
+    const others = (Object.keys(FORMATS) as ChangeFormat[])
+      .filter((format) => format !== current)
+      .map((format) => `"watchlist format ${format}"`);
+    await reply(
+      `Watchlist changes show ${FORMATS[current].name}, like ${FORMATS[current].example}. To switch, text ${others.join(" or ")}.`,
+    );
+    return;
+  }
+  const format = formatNamed(word);
+  if (!format) {
+    await reply(`Pick percent, dollars or both, like "watchlist format both".`);
+    return;
+  }
+  await setChangeFormat(text.from, format);
+  await reply(
+    `Watchlist changes will show ${FORMATS[format].name}, like ${FORMATS[format].example}. Text a watchlist's name with "day" or "month" to see them.`,
+  );
 }
