@@ -20,16 +20,18 @@ const LOGIN_COOKIE_PATH = "/login";
 
 export type CodeResult = { ok: true; shown: ShownCode } | { ok: false; error: string };
 
-const BUSY_ERRORS = {
-  everyone: "Lots of people are logging in right now. Try again in a few minutes.",
-  number:
-    "That number already has several login codes waiting. Try again in 10 minutes.",
-};
+const BUSY_ERROR = "Lots of people are logging in right now. Try again in a few minutes.";
+
+function waitError(seconds: number): string {
+  const wait = seconds === 1 ? "1 second" : `${seconds} seconds`;
+  return `You just asked for a code for this number. Try again in ${wait}.`;
+}
 
 /**
  * Gets this browser a code to text in from `phone` (its current one if it
  * still works), and keeps the matching token in an httpOnly cookie. Nothing
- * is texted to the number.
+ * is texted to the number. A new code replaces the number's last one;
+ * within 30 seconds of that one, it says how long to wait instead.
  */
 export async function startLogin(phone: string): Promise<CodeResult> {
   if (!isSessionConfigured() || !process.env.MSGBUBBLES_PHONE_NUMBER) {
@@ -54,7 +56,8 @@ export async function startLogin(phone: string): Promise<CodeResult> {
     console.error("Opening a login challenge failed", error);
     return { ok: false, error: "Couldn't get a login code. Try again in a minute." };
   }
-  if ("busy" in opened) return { ok: false, error: BUSY_ERRORS[opened.busy] };
+  if ("busy" in opened) return { ok: false, error: BUSY_ERROR };
+  if ("waitSeconds" in opened) return { ok: false, error: waitError(opened.waitSeconds) };
 
   cookieStore.set(LOGIN_COOKIE, opened.token, {
     httpOnly: true,
