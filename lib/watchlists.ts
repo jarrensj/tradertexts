@@ -35,6 +35,7 @@ const RESERVED_NAMES = new Set([
   "watchlists",
   "delete",
   "remove",
+  "rename",
   "stop",
   "start",
   "cancel",
@@ -229,9 +230,31 @@ export function deleteWatchlistCommand(text: string | null): string | null {
   return DELETE_PATTERN.exec(tidy(text).toLowerCase())?.[1] ?? null;
 }
 
+// "rename watchlist tech to stocks", "rename watchlist tech stocks",
+// "rename tech to stocks": "rename", then "watchlist", "to" or both
+// between the names. No other command starts with "rename", and "to" on
+// its own is never taken as the new name ("rename watchlist tech to").
+const RENAME_PATTERNS = [
+  /^rename watchlist (\S+) (?:to )?(?!to$)(\S+)$/,
+  /^rename (\S+) to (\S+)$/,
+];
+
+/** A rename someone asked for: the list's current name and its new one. */
+export type RenameRequest = { from: string; to: string };
+
+/** The rename a text asks for, if it's a rename command. */
+export function renameWatchlistCommand(text: string | null): RenameRequest | null {
+  const tidied = tidy(text).toLowerCase();
+  for (const pattern of RENAME_PATTERNS) {
+    const match = pattern.exec(tidied);
+    if (match) return { from: match[1], to: match[2] };
+  }
+  return null;
+}
+
 /**
- * Saves, lists or deletes the sender's watchlists if a newly received text
- * asks to. Returns whether it was one of those commands.
+ * Saves, lists, deletes or renames the sender's watchlists if a newly
+ * received text asks to. Returns whether it was one of those commands.
  */
 export async function answerWatchlistCommand(text: NewInboundText): Promise<boolean> {
   const save = saveWatchlistCommand(text.body);
@@ -246,6 +269,11 @@ export async function answerWatchlistCommand(text: NewInboundText): Promise<bool
   const name = deleteWatchlistCommand(text.body);
   if (name) {
     await deleteWatchlist(text, name);
+    return true;
+  }
+  const rename = renameWatchlistCommand(text.body);
+  if (rename) {
+    await renameWatchlist(text, rename);
     return true;
   }
   return false;
@@ -361,6 +389,58 @@ async function deleteWatchlist(text: NewInboundText, name: string) {
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `watchlist-delete-${text.messageId}`,
   });
+}
+
+/** Postgres' error code for a unique constraint violation. */
+const UNIQUE_VIOLATION = "23505";
+
+/**
+ * Renames one of the sender's watchlists, in a single update. The new name
+ * follows the same rules as saving one. The (handle, name) unique
+ * constraint refuses a name they already use, even if two texts race.
+ */
+async function renameWatchlist(text: NewInboundText, { from, to }: RenameRequest) {
+  const reply = (body: string) =>
+    replyInConversation({
+      conversationId: text.conversationId,
+      to: text.from,
+      text: body,
+      // One reply per inbound text, even if this runs twice.
+      idempotencyKey: `watchlist-rename-${text.messageId}`,
+    });
+  const missing = `You don't have a watchlist called "${from}". Text "watchlists" to see yours.`;
+
+  const refused = refusedName(to);
+  if (refused) {
+    await reply(refused);
+    return;
+  }
+  if (!NAME.test(from)) {
+    await reply(missing);
+    return;
+  }
+  if (from === to) {
+    await reply(`That's the same name, so there's nothing to rename.`);
+    return;
+  }
+
+  const { data, error } = await getDb()
+    .from("watchlists")
+    .update({ name: to, updated_at: new Date().toISOString() })
+    .eq("handle", text.from)
+    .eq("name", from)
+    .select("id");
+  if (error?.code === UNIQUE_VIOLATION) {
+    await reply(
+      `You already have a watchlist called "${to}". Pick another name, or delete that one first.`,
+    );
+    return;
+  }
+  if (error) throw new Error(`Renaming a watchlist failed: ${error.message}`);
+
+  await reply(
+    data.length > 0 ? `Renamed "${from}" to "${to}". Text "${to}" to see prices.` : missing,
+  );
 }
 
 /**
