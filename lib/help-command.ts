@@ -37,6 +37,9 @@ export function helpReply(): string {
     "- A watchlist's name: its prices",
     "- watchlists: your watchlists",
     "- delete watchlist crypto: delete it",
+    "- join degens: join a group you're invited to, or ask to",
+    "- leave degens: leave a group",
+    "- groups: your groups and invites",
     "Not financial advice.",
   ].join("\n");
 }
