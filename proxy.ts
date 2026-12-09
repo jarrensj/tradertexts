@@ -1,27 +1,25 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { GATE_COOKIE, hasAccess } from "./lib/gate";
 
-// Every page and route needs the gate cookie except the gate itself (its
-// form posts back to /gate) and the msgbubbles webhook, which checks the
-// delivery's signature instead. Server Functions check access again on their
-// own, since a matcher change could silently drop them from this proxy.
-const PUBLIC_PATHS = new Set(["/gate", "/api/msgbubbles/events"]);
-
+// Only the private pages sit behind the site password: sending texts, and
+// the inbox, which shows people's numbers and texts (including codes they
+// text to other apps on the same msgbubbles number). The rest of the site is
+// public, and the webhook and cron routes authenticate themselves. Server
+// Functions and the inbox check access again on their own, since a matcher
+// change could silently drop them from this proxy.
 export function proxy(request: NextRequest) {
-  const { pathname, search } = request.nextUrl;
-  if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
-
   if (hasAccess(request.cookies.get(GATE_COOKIE)?.value)) {
     return NextResponse.next();
   }
 
+  const { pathname, search } = request.nextUrl;
   const gate = new URL("/gate", request.url);
-  const from = `${pathname}${search}`;
-  if (from !== "/") gate.searchParams.set("from", from);
+  gate.searchParams.set("from", `${pathname}${search}`);
   return NextResponse.redirect(gate);
 }
 
 export const config = {
-  // Everything except Next.js build output and image optimization.
-  matcher: ["/((?!_next/static|_next/image).*)"],
+  // `:path*` also covers the pages themselves (/send, /inbox) and their
+  // Server Action POSTs.
+  matcher: ["/send/:path*", "/inbox/:path*"],
 };
