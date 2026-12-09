@@ -1,28 +1,6 @@
 import styles from "./landing.module.css";
 import { SeaClicks } from "./sea-clicks";
-
-// An ASCII whale shark for the landing page background, facing right.
-// "#" is skin (dim on the back, brighter on the belly), "o" a pale spot,
-// "|" a gill slit, "e" the eye; anything else is empty.
-const WHALE_SHARK = [
-  "##............................................",
-  ".##...................#.......................",
-  "..##.................###......................",
-  "...##...............#####.....................",
-  "...###.............#######....................",
-  "....####.....###############################..",
-  ".....###########o#####o######o#####|||########",
-  "......#####o####o########o#####o###|||###e####",
-  ".....######o########o###########o##|||########",
-  "....####...####o#########o#######o#########...",
-  "...###.......##########################.......",
-  "...##..................##.......####..........",
-  "..##....................#.....####............",
-  ".##...........................................",
-];
-
-/** The whale shark's pixel grid, for drawing it as SVG elsewhere. */
-export const WHALE_SHARK_PIXELS = WHALE_SHARK;
+import { WHALE_SHARK_PIXELS } from "./whale-shark";
 
 // How many columns at the left are tail, and which row the belly starts on.
 const TAIL_COLUMNS = 8;
@@ -57,8 +35,8 @@ function ascii(rows: string[]): string {
     .join("\n");
 }
 
-const SWIM_A = ascii(WHALE_SHARK);
-const SWIM_B = ascii(wag(WHALE_SHARK));
+const SWIM_A = ascii(WHALE_SHARK_PIXELS);
+const SWIM_B = ascii(wag(WHALE_SHARK_PIXELS));
 
 // Little fish, as ASCII fish have always been drawn. Right-facing ones
 // swim right; the group's mirroring turns them around.
