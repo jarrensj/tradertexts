@@ -10,10 +10,11 @@ import { answerShowWatchlistCommand, answerWatchlistCommand } from "./watchlists
 /**
  * Runs the command a newly received text asks for, if any: the list of
  * commands ("help"), setting a price alert ("alert btc 50000"), listing
- * your pending alerts ("alerts"), saving, listing or deleting watchlists
- * ("watchlist tech btc eth", "watchlists", "delete watchlist tech"), a
- * Robinhood Chain token's market cap (a contract address), a price lookup
- * ("btc"), or showing one of your watchlists (its name, "tech"). Each
+ * your pending alerts ("alerts"), saving, listing, deleting or renaming
+ * watchlists ("watchlist tech btc eth", "watchlists", "delete watchlist
+ * tech", "rename watchlist tech to stocks"), a Robinhood Chain token's
+ * market cap (a contract address), a price lookup ("btc"), or showing one
+ * of your watchlists (its name, "tech"). Each
  * command matches only a whole text and no text matches two of them (a
  * watchlist can't be named after another command), so the order doesn't
  * decide which one answers. Showing a watchlist goes last because it's the

@@ -37,6 +37,7 @@ export function helpReply(): string {
     "- A watchlist's name: its prices",
     "- watchlists: your watchlists",
     "- delete watchlist crypto: delete it",
+    "- rename watchlist crypto to coins: rename it",
     "Not financial advice.",
   ].join("\n");
 }
