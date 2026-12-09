@@ -16,14 +16,18 @@ export function SendForm() {
       <input
         name="to"
         type="text"
-        inputMode="tel"
         autoComplete="off"
         aria-label="To"
-        placeholder="phone number or iMessage email"
+        aria-describedby="to-hint"
+        placeholder="(201) 555-0123 or name@icloud.com"
         defaultValue={state.to}
         required
         className="border px-2 py-1"
       />
+      <p id="to-hint" className="text-sm opacity-70">
+        US numbers in any format. Other countries: start with + and the
+        country code.
+      </p>
       <textarea
         name="text"
         aria-label="Message"

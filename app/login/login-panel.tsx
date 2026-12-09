@@ -79,7 +79,8 @@ export function LoginPanel({
     { typed: "", error: null },
   );
 
-  // A new code for the same number, once the last one expired.
+  // A new code for the same number, once the last one expired or a newer
+  // one was asked for somewhere else.
   const renew = (phone: string) => {
     startRenewing(async () => {
       const result = await requestCode(phone);
@@ -211,7 +212,7 @@ export function LoginPanel({
       ) : (
         <>
           <p role="status" className={styles.lede}>
-            That code expired before it was texted in.
+            That code expired or a newer one was requested.
           </p>
           <button
             type="button"

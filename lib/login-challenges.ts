@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
+import { isOptedOut } from "./opt-outs";
 import { getDb } from "./supabase";
 
 // Logging in on the web by text. Someone types their phone number on /login
@@ -11,7 +12,8 @@ import { getDb } from "./supabase";
 // The app never texts first: typing a number sends nothing. Only a text from
 // the typed number can use the code. The browser holds a random token in an
 // httpOnly cookie, and the table keeps only the token's hash, so the code
-// alone, or a copy of the table, can't claim a login.
+// alone, or a copy of the table, can't claim a login. A number has one live
+// code at a time, and a new one at most every 30 seconds.
 
 /** How long a shown code can be texted in. */
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -19,18 +21,17 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const CLAIM_WINDOW_MS = 10 * 60 * 1000;
 /**
  * Codes waiting to be texted in, across everyone, past which /login stops
- * handing out new ones, so a flood of requests can't fill the table.
+ * handing out new ones, so a flood of requests can't fill the table. Dropped
+ * codes count until they'd have expired, so dropping codes can't get around
+ * it.
  */
 const MAX_OPEN_CHALLENGES = 500;
 /**
- * Codes waiting to be texted in for one number, past which that number gets
- * no new ones until some are texted in or expire. Anyone can type anyone's
- * number, so this stops one number's codes piling up. Existing codes are
- * never replaced to make room: that would let a stranger cancel someone's
- * login by typing their number. It also keeps the odds of a guessed code
- * texted from a number matching one of its codes at 3 in 1,000,000.
+ * How soon after a code was asked for a number, by any browser, the next one
+ * can be. Each new code drops the number's last one, so this is also how
+ * often typing someone's number can cancel the code on their screen.
  */
-export const MAX_OPEN_PER_PHONE = 3;
+const REQUEST_COOLDOWN_MS = 30 * 1000;
 /** Tries at a code no open challenge already has. */
 const CODE_ATTEMPTS = 5;
 
@@ -49,6 +50,7 @@ type ChallengeRow = {
   expires_at: string;
   verified_at: string | null;
   used_at: string | null;
+  dropped_at: string | null;
 };
 
 const shownFrom = (row: ChallengeRow): ShownCode => ({
@@ -68,7 +70,8 @@ function hashToken(token: string): string {
 
 /**
  * Where a challenge stands: waiting for its text, texted in and ready to
- * pick up, or no longer usable (expired, picked up, or left too long).
+ * pick up, or no longer usable (expired, dropped for a newer code or another
+ * number, picked up, or left too long).
  */
 function stateOf(
   row: ChallengeRow,
@@ -80,13 +83,14 @@ function stateOf(
       ? "verified"
       : "expired";
   }
+  if (row.dropped_at) return "expired";
   return Date.parse(row.expires_at) > now ? "waiting" : "expired";
 }
 
 async function findChallenge(token: string): Promise<ChallengeRow | null> {
   const { data, error } = await getDb()
     .from("login_challenges")
-    .select("id, phone, code, expires_at, verified_at, used_at")
+    .select("id, phone, code, expires_at, verified_at, used_at, dropped_at")
     .eq("token_hash", hashToken(token))
     .maybeSingle();
   if (error) throw new Error(`Loading a login challenge failed: ${error.message}`);
@@ -106,20 +110,25 @@ export async function currentCode(
 }
 
 /**
- * A code for a browser, and the token for its cookie; or busy, when too many
- * codes are waiting across everyone or for this number.
+ * A code for a browser, and the token for its cookie; busy, when too many
+ * codes are waiting across everyone; or the seconds to wait, when a code was
+ * asked for this number moments ago.
  */
 export type OpenedChallenge =
   | { token: string; shown: ShownCode }
-  | { busy: "everyone" | "number" };
+  | { busy: true }
+  | { waitSeconds: number };
 
 /**
  * The code for this browser to show for `phone` (E.164): its current one
  * for that number while it's still usable, so reloading /login keeps the
  * same code and a browser holds one at a time; otherwise a new code with a
  * new token for its cookie. A browser switching numbers gives up the code it
- * had. Returns busy instead of going over the caps. Clears out old challenges
- * first.
+ * had. A new code drops the number's last one if that wasn't texted in yet,
+ * so a number has one live code; one already texted in stays for its
+ * browser to pick up. Returns busy instead of going over the cap, and the
+ * wait instead of a new code within 30 seconds of the number's last one.
+ * Clears out old challenges first.
  */
 export async function openChallenge(
   token: string | undefined,
@@ -131,7 +140,7 @@ export async function openChallenge(
     const row = await findChallenge(token);
     if (row && stateOf(row, now) !== "expired") {
       if (row.phone === phone) return { token, shown: shownFrom(row) };
-      await forgetChallenge(token);
+      await forgetChallenge(token, now);
     }
   }
 
@@ -152,31 +161,31 @@ export async function openChallenge(
   if (countError) {
     throw new Error(`Counting login challenges failed: ${countError.message}`);
   }
-  if ((count ?? 0) >= MAX_OPEN_CHALLENGES) return { busy: "everyone" };
+  if ((count ?? 0) >= MAX_OPEN_CHALLENGES) return { busy: true };
 
-  const { count: phoneCount, error: phoneCountError } = await db
-    .from("login_challenges")
-    .select("id", { count: "exact", head: true })
-    .eq("phone", phone)
-    .is("verified_at", null)
-    .gt("expires_at", new Date(now).toISOString());
-  if (phoneCountError) {
-    throw new Error(`Counting a number's login challenges failed: ${phoneCountError.message}`);
-  }
-  if ((phoneCount ?? 0) >= MAX_OPEN_PER_PHONE) return { busy: "number" };
-
+  // The cooldown, dropping the number's last code and saving the new one
+  // are one database call that takes turns per number, so requests at the
+  // same moment can't leave two live codes (see open_login_challenge in
+  // 0008_login_challenges.sql).
   const expiresAt = new Date(now + CODE_TTL_MS).toISOString();
   for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
     const newToken = randomBytes(32).toString("base64url");
     const code = newCode();
-    const { error } = await db.from("login_challenges").insert({
-      token_hash: hashToken(newToken),
-      phone,
-      code,
-      created_at: new Date(now).toISOString(),
-      expires_at: expiresAt,
+    const { data: lastAskedAt, error } = await db.rpc("open_login_challenge", {
+      p_token_hash: hashToken(newToken),
+      p_phone: phone,
+      p_code: code,
+      p_now: new Date(now).toISOString(),
+      p_expires_at: expiresAt,
+      p_cooldown_ms: REQUEST_COOLDOWN_MS,
     });
-    if (!error) return { token: newToken, shown: { code, expiresAt, phone } };
+    if (!error) {
+      if (lastAskedAt === null) {
+        return { token: newToken, shown: { code, expiresAt, phone } };
+      }
+      const nextAt = Date.parse(lastAskedAt as string) + REQUEST_COOLDOWN_MS;
+      return { waitSeconds: secondsUntil(nextAt, now) };
+    }
     // 23505: an unused challenge already has this code. Pick another.
     if (error.code !== "23505") {
       throw new Error(`Saving a login challenge failed: ${error.message}`);
@@ -185,18 +194,30 @@ export async function openChallenge(
   throw new Error("No free login code after several tries");
 }
 
+/** Whole seconds from `now` until `at`: at least 1, at most the cooldown. */
+function secondsUntil(at: number, now: number): number {
+  const seconds = Math.ceil((at - now) / 1000);
+  return Math.min(Math.max(seconds, 1), REQUEST_COOLDOWN_MS / 1000);
+}
+
 /**
  * Drops this browser's code if it hasn't been texted in yet, for when its
  * person wants to use a different number. Only the token's holder can do
- * this, so nobody can cancel someone else's login.
+ * this. The row is marked dropped rather than deleted, so the number's
+ * cooldown still counts it: dropping a code and asking again can't get a
+ * number a new code any sooner.
  */
-export async function forgetChallenge(token: string | undefined): Promise<void> {
+export async function forgetChallenge(
+  token: string | undefined,
+  now = Date.now(),
+): Promise<void> {
   if (!token) return;
   const { error } = await getDb()
     .from("login_challenges")
-    .delete()
+    .update({ dropped_at: new Date(now).toISOString() })
     .eq("token_hash", hashToken(token))
-    .is("verified_at", null);
+    .is("verified_at", null)
+    .is("dropped_at", null);
   if (error) throw new Error(`Dropping a login challenge failed: ${error.message}`);
 }
 
@@ -234,9 +255,9 @@ export async function claimChallenge(
  * Marks the open challenge showing `code` as texted in, if `handle` (the
  * sender) is the number it was opened for. Returns false when no challenge
  * is waiting on that code for that sender: the code is wrong, has expired,
- * was already texted in, or came from another number or an iMessage email.
- * A challenge texted from the wrong sender is left as it was, so its own
- * number can still use it.
+ * was dropped for a newer one, was already texted in, or came from another
+ * number or an iMessage email. A challenge texted from the wrong sender is
+ * left as it was, so its own number can still use it.
  */
 export async function verifyLoginCode(
   code: string,
@@ -250,6 +271,7 @@ export async function verifyLoginCode(
     .eq("code", code)
     .eq("phone", handle)
     .is("verified_at", null)
+    .is("dropped_at", null)
     .gt("expires_at", at)
     .select("id");
   if (error) throw new Error(`Checking a login code failed: ${error.message}`);
@@ -273,6 +295,10 @@ export function loginCodeCommand(text: string | null): string | null {
 export const LOGGED_IN_REPLY =
   "You're logged in to TraderTexts in the browser that showed this code. Only text codes from your own screen: if someone else gave you this one, they're now logged in as you.";
 
+/** Added to the login reply for someone who texted STOP. */
+export const TEXTS_OFF_NOTE =
+  "You texted STOP, so you won't get any other texts from TraderTexts, alerts included, until you text START.";
+
 /**
  * The reply to a code that matches no waiting login for its sender. It's
  * the same whatever the reason, so a text doesn't reveal whether a code is
@@ -294,9 +320,19 @@ export async function answerLoginCodeCommand(text: NewInboundText): Promise<bool
   if (!code) return false;
 
   const verified = await verifyLoginCode(code, text.from);
+  // A login is confirmed even to someone who texted STOP: they just asked
+  // for it, and the reply reminds them their texts are off. A refused code
+  // isn't, so the opt-out guard stops that reply.
+  const textsOff = verified && (await isOptedOut(text.from));
   await replyInConversation({
+    to: text.from,
+    ...(verified && { sendWhileOptedOut: "login reply" as const }),
     conversationId: text.conversationId,
-    text: verified ? LOGGED_IN_REPLY : invalidCodeReply(),
+    text: !verified
+      ? invalidCodeReply()
+      : textsOff
+        ? `${LOGGED_IN_REPLY} ${TEXTS_OFF_NOTE}`
+        : LOGGED_IN_REPLY,
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `login-${text.messageId}`,
   });
