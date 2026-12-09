@@ -5,6 +5,7 @@ import { helpCommand } from "./help-command";
 import { loginCodeCommand } from "./login-challenges";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation, replyWhileTyping } from "./msgbubbles";
+import { optOutKeyword } from "./opt-outs";
 import { priceCommand, priceText } from "./price-commands";
 import { getDb } from "./supabase";
 import { shortAddress, tokenCommand, tokenText } from "./token-commands";
@@ -22,9 +23,10 @@ const NAME = /^[a-z0-9_-]{1,20}$/;
 
 // Words that are commands, or are kept for them, so a watchlist with one of
 // these names could never be shown: alerts, watchlists, STOP and START, and
-// cancelling. Anything helpCommand, priceCommand, tokenCommand or
-// loginCodeCommand accepts is refused too, through those parsers, so new
-// coins, help words and login codes stay off-limits without a change here.
+// cancelling. Anything helpCommand, priceCommand, tokenCommand,
+// loginCodeCommand or optOutKeyword ("end", "yes", ...) accepts is refused
+// too, through those parsers, so new coins, help words, login codes and
+// opt-out words stay off-limits without a change here.
 const RESERVED_NAMES = new Set([
   "alert",
   "alerts",
@@ -61,7 +63,8 @@ function refusedName(name: string): string | null {
     RESERVED_NAMES.has(name) ||
     helpCommand(name) ||
     tokenCommand(name) ||
-    loginCodeCommand(name)
+    loginCodeCommand(name) ||
+    optOutKeyword(name)
   ) {
     return `"${name}" is already a command, so it can't name a watchlist. Pick another name.`;
   }
@@ -255,6 +258,7 @@ async function saveWatchlist(text: NewInboundText, request: WatchlistRequest) {
   const reply = (body: string) =>
     replyInConversation({
       conversationId: text.conversationId,
+      to: text.from,
       text: body,
       // One reply per inbound text, even if this runs twice.
       idempotencyKey: `watchlist-save-${text.messageId}`,
@@ -326,6 +330,7 @@ async function listWatchlists(text: NewInboundText) {
 
   await replyInConversation({
     conversationId: text.conversationId,
+    to: text.from,
     text: listWatchlistsReply(data as ListedWatchlist[]),
     // One reply per inbound text, even if this runs twice.
     idempotencyKey: `watchlist-list-${text.messageId}`,
@@ -348,6 +353,7 @@ async function deleteWatchlist(text: NewInboundText, name: string) {
 
   await replyInConversation({
     conversationId: text.conversationId,
+    to: text.from,
     text: deleted
       ? `Deleted your "${name}" watchlist.`
       : `You don't have a watchlist called "${name}". Text "watchlists" to see yours.`,
@@ -534,6 +540,7 @@ export async function answerShowWatchlistCommand(text: NewInboundText): Promise<
   let shown: ShownWatchlist | undefined;
   await replyWhileTyping({
     conversationId: text.conversationId,
+    to: text.from,
     compose: async () => {
       shown = await watchlistReply(name, list.items, {
         checkedAt: list.last_checked_at ? new Date(list.last_checked_at) : null,
