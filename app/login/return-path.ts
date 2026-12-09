@@ -1,4 +1,4 @@
-import { safeReturnPath } from "@/lib/gate";
+import { safeReturnPath } from "@/lib/return-path";
 
 /** Where logging in lands without a `from`: this page, showing who's in. */
 export const DEFAULT_RETURN_PATH = "/login";
