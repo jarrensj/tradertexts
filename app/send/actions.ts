@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { hasSiteAccess } from "@/lib/access";
 import { MsgbubblesError, sendText } from "@/lib/msgbubbles";
+import { parseRecipient } from "@/lib/recipient";
 
 export type SendState = {
   /** Bumped on every submission so the form remounts with these values. */
@@ -14,9 +15,12 @@ export type SendState = {
     | { ok: false; error: string };
 };
 
+const INVALID_RECIPIENT =
+  "Enter a US number like (201) 555-0123, a number starting with + and its country code, or an iMessage email.";
+
 // Friendlier wording for the msgbubbles errors someone can act on.
 const ERROR_MESSAGES: Record<string, string> = {
-  invalid_handle: "That doesn't look like a phone number or iMessage email.",
+  invalid_handle: INVALID_RECIPIENT,
   recipient_opted_out: "That number has opted out of texts (they replied STOP).",
   rate_limited: "Too many texts too quickly. Wait a minute and try again.",
   monthly_quota_exceeded: "The monthly texting allowance is used up.",
@@ -40,16 +44,27 @@ export async function sendTextAction(
 
   if (!(await hasSiteAccess())) return fail("Enter the site password first.");
   if (!to) return fail("Enter a phone number or iMessage email.");
+  const recipient = parseRecipient(to);
+  if (!recipient) return fail(INVALID_RECIPIENT);
   if (!text) return fail("Write a message.");
 
   try {
-    const message = await sendText({ to, text, idempotencyKey: randomUUID() });
+    const message = await sendText({
+      to: recipient.handle,
+      text,
+      idempotencyKey: randomUUID(),
+    });
     // Keep the recipient for a follow-up text; clear the message.
     return {
       attempt,
       to,
       text: "",
-      result: { ok: true, to, messageId: message.id, status: message.status },
+      result: {
+        ok: true,
+        to: recipient.display,
+        messageId: message.id,
+        status: message.status,
+      },
     };
   } catch (error) {
     if (error instanceof MsgbubblesError) {
