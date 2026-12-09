@@ -33,7 +33,10 @@ export function UsernameForm({ current }: { current: string | null }) {
   const error = state.ok ? null : state.message;
 
   return (
-    <>
+    <section aria-labelledby="username-heading" className={styles.section}>
+      <h2 id="username-heading" className={styles.heading}>
+        Username
+      </h2>
       <p className={styles.current}>
         {current ? (
           <>
@@ -83,6 +86,6 @@ export function UsernameForm({ current }: { current: string | null }) {
           {saving ? "Saving…" : "Save username"}
         </button>
       </form>
-    </>
+    </section>
   );
 }
