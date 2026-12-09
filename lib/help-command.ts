@@ -33,6 +33,10 @@ export function helpReply(): string {
     "- A Robinhood Chain token address: its market cap and price",
     "- alert btc 50000: a text when BTC gets there",
     "- alerts: your pending alerts",
+    "- watchlist crypto btc eth: save a watchlist",
+    "- A watchlist's name: its prices",
+    "- watchlists: your watchlists",
+    "- delete watchlist crypto: delete it",
     "Not financial advice.",
   ].join("\n");
 }
