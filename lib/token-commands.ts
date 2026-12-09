@@ -4,15 +4,6 @@ import { getDexToken } from "./coinmarketcap";
 import type { NewInboundText } from "./inbound-texts";
 import { replyInConversation } from "./msgbubbles";
 
-// TODO: Fall back to DexScreener's free API (GET
-// /tokens/v1/robinhood/{address}) when CoinMarketCap fails or doesn't know a
-// token, once DexScreener confirms its API terms allow texting its data to
-// people. Section 2 bars making "any portion" of the API available to third
-// parties.
-// TODO: For Robinhood stock tokens CoinMarketCap doesn't price, use
-// Robinhood's token registry (api.robinhood.com/rhj/assets) with on-chain
-// total supply.
-
 /** A text that's just a token contract address (0x + 40 hex digits). */
 const ADDRESS = /^0x[0-9a-f]{40}$/i;
 
