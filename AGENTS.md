@@ -34,7 +34,8 @@ Deployment Notes instead of silently shipping the feature.
 - **Each PR is complete, not half-plumbing** — its migration *and* the code/API/UI that uses it *and* a
   working path. No dead schema.
 - **Migrations created incrementally — only what the current PR needs.** Never scaffold a phase's
-  migrations up front. Number sequentially (`0002_…`) in PR-merge order.
+  migrations up front. Give each the next unused number (`0002_…`) when it's written, ascending
+  within a chain of PRs; the migrations workflow applies them whatever order PRs merge in.
 - **Migrations are append-only** — never edit a merged migration; write a new one.
 - **Chain PRs as necessary** - if someone can't review right away, chain off each other instead of waiting otherwise try to make each PR off latest origin main
 - **Fill the PR template's Deployment Notes** — migration/env needed? migration run? (`supabase db
